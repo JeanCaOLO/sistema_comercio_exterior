@@ -157,6 +157,32 @@ export function puedeVerEtapaPo(identidad?: IdentidadUsuario | null): boolean {
 }
 
 // ─────────────────────────────────────────────────────────────
+// Módulo "Control TLC"
+// Muestra las POs que aplican TLC. Se asigna por la Matriz de Permisos,
+// pero el usuario responsable del seguimiento del CO siempre lo ve.
+// ─────────────────────────────────────────────────────────────
+export const MODULOS_CONTROL_TLC: string[] = ['control-tlc'];
+
+const USUARIOS_CONTROL_TLC = {
+  emails: ['mpaniagua@ologistics.com'],
+  ids: [] as string[],
+};
+
+export function esModuloControlTlc(moduloId: string): boolean {
+  return MODULOS_CONTROL_TLC.includes(moduloId);
+}
+
+// Indica si la identidad corresponde al usuario responsable del Control TLC.
+export function puedeVerControlTlc(identidad?: IdentidadUsuario | null): boolean {
+  if (!identidad) return false;
+  const email = (identidad.email || '').trim().toLowerCase();
+  const id = (identidad.id || '').trim().toLowerCase();
+  if (email && USUARIOS_CONTROL_TLC.emails.includes(email)) return true;
+  if (id && USUARIOS_CONTROL_TLC.ids.includes(id)) return true;
+  return false;
+}
+
+// ─────────────────────────────────────────────────────────────
 // Ruta logística en "Cambios PO sin Tracking"
 // Decisión de negocio: la ruta logística (y demás datos que no son fechas)
 // solo la puede modificar un Administrador o un usuario puntual autorizado.
@@ -223,13 +249,13 @@ export const PERMISOS_DEFAULT: MatrizPermisos = {
     'etapa-solicitar', 'etapa-aprobaciones', 'etapa-historial',
     'po-sin-tracking-dashboard', 'po-sin-tracking-solicitar', 'po-sin-tracking-aprobaciones', 'po-sin-tracking-historial',
     'carga-bl-dashboard', 'carga-bl-actualizar', 'carga-bl-historial',
-    'agente-carga', 'control-fechas',
+    'agente-carga', 'control-fechas', 'control-tlc',
     'comparador-documentos'
   ],
   'Gestor Dropship': ['dashboard', 'gestion-dropship', 'lista-expedientes', 'documentacion', 'repositorio', 'facturas', 'etapa-solicitar', 'etapa-historial'],
   'Gestor ZF': ['dashboard', 'gestion-zf', 'lista-expedientes', 'documentacion', 'repositorio', 'facturas', 'etapa-solicitar', 'etapa-historial'],
   'Bodega': ['dashboard', 'gestion-zf', 'lista-expedientes', 'documentacion', 'repositorio'],
-  'Documentos': ['dashboard', 'lista-expedientes', 'carga-caa', 'repositorio', 'facturas', 'etd-dashboard', 'etd-solicitar', 'etd-historial', 'carga-lista-solicitar', 'incoterm-solicitar', 'po-sin-tracking-dashboard', 'po-sin-tracking-solicitar', 'po-sin-tracking-historial', 'agente-carga', 'control-fechas', 'comparador-documentos', 'etapa-solicitar', 'etapa-historial'],
+  'Documentos': ['dashboard', 'lista-expedientes', 'carga-caa', 'repositorio', 'facturas', 'etd-dashboard', 'etd-solicitar', 'etd-historial', 'carga-lista-solicitar', 'incoterm-solicitar', 'po-sin-tracking-dashboard', 'po-sin-tracking-solicitar', 'po-sin-tracking-historial', 'agente-carga', 'control-fechas', 'control-tlc', 'comparador-documentos', 'etapa-solicitar', 'etapa-historial'],
   'Expedientes': ['gestion-dropship', 'gestion-zf', 'lista-expedientes', 'documentacion', 'repositorio', 'facturas', 'comparador-documentos', 'etapa-solicitar', 'etapa-historial'],
   'Solicitante': ['carga-caa', 'documentacion', 'repositorio', 'facturas'],
   'Cliente': ['carga-bl-dashboard', 'carga-bl-actualizar', 'carga-bl-historial'],
@@ -316,8 +342,16 @@ export function obtenerModulosPermitidos(
   const permitidosBase = calcularModulosPorRol(roles, matriz);
   // El módulo de Cambios de Etapa PO solo lo ve el usuario autorizado,
   // sin importar el rol que tenga (ni siquiera Administrador).
-  if (puedeVerEtapaPo(identidad)) return permitidosBase;
-  return permitidosBase.filter((id) => !esModuloEtapaPo(id));
+  let resultado = puedeVerEtapaPo(identidad)
+    ? permitidosBase
+    : permitidosBase.filter((id) => !esModuloEtapaPo(id));
+
+  // El responsable del Control TLC siempre entra a su módulo.
+  if (puedeVerControlTlc(identidad) && !esSoloCliente(roles)) {
+    resultado = Array.from(new Set([...resultado, ...MODULOS_CONTROL_TLC]));
+  }
+
+  return resultado;
 }
 
 function calcularModulosPorRol(roles: string[], matriz: MatrizPermisos): string[] {

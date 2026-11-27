@@ -100,6 +100,7 @@ export const GRUPOS_NAVEGACION: GrupoNavegacion[] = [
         items: [
           { id: 'agente-carga', label: 'Asignación Agentes de Carga', icon: 'ri-ship-2-line' },
           { id: 'control-fechas', label: 'Control de Fechas NEXT', icon: 'ri-calendar-check-line' },
+          { id: 'control-tlc', label: 'Control TLC', icon: 'ri-shield-check-line' },
         ],
       },
     ],

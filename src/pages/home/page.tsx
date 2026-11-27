@@ -21,11 +21,13 @@ import GestionPoSinTracking from './components/po-sin-tracking/GestionPoSinTrack
 import type { VistaPoTracking } from './components/po-sin-tracking/types';
 import AnalisisAgenteCarga from './components/agente-carga/AnalisisAgenteCarga';
 import AnalisisControlFechas from './components/control-fechas/AnalisisControlFechas';
+import ControlTlc from './components/control-tlc/ControlTlc';
 import ComparadorDocumentos from './components/herramientas/ComparadorDocumentos';
 import GestionBlContenedor from './components/bl-contenedor/GestionBlContenedor';
 import type { VistaBlContenedor } from './components/bl-contenedor/types';
 import GestionEtapaPo, { type VistaEtapaPo } from './components/etapa-po/GestionEtapaPo';
 import { verificarSolicitudesEtdAtrasadas, verificarCambiosCampoAtrasados, verificarFechasAtrasadas } from '@/lib/notificaciones';
+import { avisarPosTlcSinDocumentos, EMAIL_ALERTA_TLC } from '@/lib/controlTlc';
 import { useSincronizacionRaga } from '@/hooks/useSincronizacionRaga';
 import { useSincronizacionBandeja } from '@/hooks/useSincronizacionBandeja';
 
@@ -115,6 +117,7 @@ export default function Home() {
   const clientePuro = modulosPermitidos.length > 0 && modulosPermitidos.every((id) => esModuloAgentesCarga(id));
   const vistaPermitida = modulosPermitidos.includes(activeView);
   const userName = perfil?.nombre || user?.email || '';
+  const emailUsuario = (perfil?.email || user?.email || '').trim().toLowerCase();
 
   useEffect(() => {
     if (!loading && !user) {
@@ -251,6 +254,17 @@ export default function Home() {
     return () => clearInterval(interval);
   }, [usuarioId, clientePuro]);
 
+  // Recordatorio del Control TLC: cada 3 días, solo para el responsable.
+  useEffect(() => {
+    if (!usuarioId || clientePuro) return undefined;
+    if (emailUsuario !== EMAIL_ALERTA_TLC) return undefined;
+    avisarPosTlcSinDocumentos(emailUsuario);
+    const interval = setInterval(() => {
+      avisarPosTlcSinDocumentos(emailUsuario);
+    }, 6 * 60 * 60 * 1000);
+    return () => clearInterval(interval);
+  }, [usuarioId, clientePuro, emailUsuario]);
+
   // Sincronización automática con Raga para los expedientes de Dropship.
   useSincronizacionRaga(Boolean(usuarioId) && !clientePuro);
 
@@ -373,6 +387,7 @@ export default function Home() {
               {activeView === 'facturas' && <Facturas />}
               {activeView === 'agente-carga' && <AnalisisAgenteCarga usuario={userName} />}
               {activeView === 'control-fechas' && <AnalisisControlFechas usuario={userName} />}
+              {activeView === 'control-tlc' && <ControlTlc usuario={userName} usuarioEmail={emailUsuario} />}
               {activeView === 'comparador-documentos' && <ComparadorDocumentos />}
               {VISTAS_CAMBIOS[activeView] && (
                 <GestionCambiosOrden

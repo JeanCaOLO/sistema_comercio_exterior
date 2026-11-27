@@ -1294,6 +1294,8 @@ export function getIconoColor(tipo: string): string {
       return 'text-red-600 bg-red-100';
     case 'raga_datos_actualizados':
       return 'text-cyan-600 bg-cyan-100';
+    case 'tlc_documentos_faltantes':
+      return 'text-teal-600 bg-teal-100';
     default:
       return 'text-gray-600 bg-gray-100';
   }
@@ -1347,6 +1349,8 @@ export function getTipoLabel(tipo: string): string {
       return 'Fechas PO rechazadas';
     case 'raga_datos_actualizados':
       return 'Datos completados por Raga';
+    case 'tlc_documentos_faltantes':
+      return 'Control TLC';
     default:
       return tipo;
   }

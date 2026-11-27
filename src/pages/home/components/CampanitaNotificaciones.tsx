@@ -56,6 +56,9 @@ export default function CampanitaNotificaciones({ usuarioId, usuarioNombre, usua
   // Al hacer clic en una notificación de ETD Inicial se abre la solicitud
   // directamente en el módulo de Aprobaciones Pendientes.
   const abrirNotificacion = async (notif: Notificacion) => {
+    if (notif.tipo === 'tlc_documentos_faltantes') {
+      window.dispatchEvent(new CustomEvent('navigateTo', { detail: { view: 'control-tlc' } }));
+    }
     if (!notif.leida) await marcarLeida(notif.id);
 
     // Aviso de la sincronización con Raga: abre el ticket que se completó.
