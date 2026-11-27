@@ -99,6 +99,7 @@ export const GRUPOS_NAVEGACION: GrupoNavegacion[] = [
         titulo: 'Análisis de Carga',
         items: [
           { id: 'agente-carga', label: 'Asignación Agentes de Carga', icon: 'ri-ship-2-line' },
+          { id: 'proyeccion-carga', label: 'Proyección de Carga', icon: 'ri-line-chart-line' },
           { id: 'control-fechas', label: 'Control de Fechas NEXT', icon: 'ri-calendar-check-line' },
           { id: 'control-tlc', label: 'Control TLC', icon: 'ri-shield-check-line' },
         ],

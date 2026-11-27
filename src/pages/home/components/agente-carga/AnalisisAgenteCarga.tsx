@@ -14,12 +14,17 @@ import {
 import {
   PERIODO_SIN_FECHA,
   cargarCargaPorPeriodo,
+  cargarDetallePorFechas,
   cargarDetalleRango,
   cargarPeriodoAnterior,
+  cargarTramoAnteriorPorFechas,
   clavesEnRango,
+  diasDelRango,
   etiquetaPeriodoCarga,
   etiquetaRangoCarga,
+  etiquetaRangoFechas,
   listarPeriodos,
+  normalizarRangoFechas,
   type PeriodoCarga,
 } from '@/lib/agenteCargaPeriodos';
 import TarjetasResumen from './TarjetasResumen';
@@ -54,6 +59,8 @@ export default function AnalisisAgenteCarga({ usuario }: AnalisisAgenteCargaProp
   const [modo, setModo] = useState<ModoSeleccionPeriodo>('periodo');
   const [desde, setDesde] = useState('');
   const [hasta, setHasta] = useState('');
+  const [fechaDesde, setFechaDesde] = useState('');
+  const [fechaHasta, setFechaHasta] = useState('');
   const [cargandoPeriodos, setCargandoPeriodos] = useState(true);
   const [cargandoDetalle, setCargandoDetalle] = useState(false);
   const [error, setError] = useState('');
@@ -99,24 +106,37 @@ export default function AnalisisAgenteCarga({ usuario }: AnalisisAgenteCargaProp
   );
 
   const clavesSeleccionadas = useMemo(() => {
+    if (modo === 'fechas') return [];
     if (modo === 'periodo') return periodo ? [periodo] : [];
     if (!desde || !hasta) return [];
     return clavesEnRango(periodos, desde, hasta);
   }, [modo, periodo, desde, hasta, periodos]);
 
-  const claveSeleccion = clavesSeleccionadas.join('|');
+  const claveSeleccion = useMemo(() => {
+    if (modo === 'fechas') {
+      if (!fechaDesde || !fechaHasta) return '';
+      const [ini, fin] = normalizarRangoFechas(fechaDesde, fechaHasta);
+      return `fechas:${ini}|${fin}`;
+    }
+    return clavesSeleccionadas.join('|');
+  }, [modo, clavesSeleccionadas, fechaDesde, fechaHasta]);
 
   const etiquetaSeleccion = useMemo(() => {
+    if (modo === 'fechas') {
+      if (!fechaDesde || !fechaHasta) return 'Sin rango de fechas';
+      return etiquetaRangoFechas(fechaDesde, fechaHasta);
+    }
     if (clavesSeleccionadas.length === 0) return 'Sin periodo';
     if (clavesSeleccionadas.length === 1 && clavesSeleccionadas[0] === PERIODO_SIN_FECHA) {
       return etiquetaPeriodoCarga(PERIODO_SIN_FECHA);
     }
     return etiquetaRangoCarga(clavesSeleccionadas);
-  }, [clavesSeleccionadas]);
+  }, [modo, clavesSeleccionadas, fechaDesde, fechaHasta]);
 
   useEffect(() => {
-    const claves = claveSeleccion ? claveSeleccion.split('|') : [];
-    if (claves.length === 0) {
+    const esFechas = claveSeleccion.startsWith('fechas:');
+    const claves = esFechas ? [] : claveSeleccion ? claveSeleccion.split('|') : [];
+    if (!esFechas && claves.length === 0) {
       setPos([]);
       setMeta(null);
       setComparativoFilas([]);
@@ -130,6 +150,21 @@ export default function AnalisisAgenteCarga({ usuario }: AnalisisAgenteCargaProp
 
     (async () => {
       try {
+        if (esFechas) {
+          const [, rango] = claveSeleccion.split(':');
+          const [ini, fin] = rango.split('|');
+          const detalleFechas = await cargarDetallePorFechas(ini, fin);
+          if (cancelado) return;
+          setPos(detalleFechas.pos);
+          setMeta(detalleFechas.meta);
+
+          const tramo = await cargarTramoAnteriorPorFechas(ini, fin);
+          if (cancelado) return;
+          setComparativoFilas(tramo.filas);
+          setMetaComparativo(tramo.meta);
+          return;
+        }
+
         const detalle = claves.length === 1
           ? await cargarCargaPorPeriodo(claves[0])
           : await cargarDetalleRango(claves);
@@ -240,6 +275,13 @@ export default function AnalisisAgenteCarga({ usuario }: AnalisisAgenteCargaProp
 
   const cambiarModo = (nuevo: ModoSeleccionPeriodo) => {
     setModo(nuevo);
+    if (nuevo === 'fechas') {
+      if (!fechaDesde || !fechaHasta) {
+        setFechaDesde(rangoFechas.min || '');
+        setFechaHasta(rangoFechas.max || '');
+      }
+      return;
+    }
     if (nuevo !== 'rango') return;
     const base = periodo && periodo !== PERIODO_SIN_FECHA ? periodo : periodosReales[0] || '';
     const inicio = !desde || desde === PERIODO_SIN_FECHA ? base : desde;
@@ -263,6 +305,24 @@ export default function AnalisisAgenteCarga({ usuario }: AnalisisAgenteCargaProp
     if (desde && valor < desde) setDesde(valor);
   };
 
+  const cambiarFechaDesde = (valor: string) => {
+    setFechaDesde(valor);
+    if (fechaHasta && valor > fechaHasta) setFechaHasta(valor);
+  };
+
+  const cambiarFechaHasta = (valor: string) => {
+    setFechaHasta(valor);
+    if (fechaDesde && valor < fechaDesde) setFechaDesde(valor);
+  };
+
+  const diasSeleccionados = useMemo(
+    () => diasDelRango(fechaDesde, fechaHasta),
+    [fechaDesde, fechaHasta]
+  );
+
+  const sinSeleccion =
+    modo === 'fechas' ? !fechaDesde || !fechaHasta : clavesSeleccionadas.length === 0;
+
   const recargarTodo = async (preferido?: string) => {
     await cargarPeriodos(preferido);
   };
@@ -280,8 +340,9 @@ export default function AnalisisAgenteCarga({ usuario }: AnalisisAgenteCargaProp
           <div>
             <h1 className="text-2xl font-bold text-gray-900">Asignación Agentes de Carga</h1>
             <p className="text-sm text-gray-500 mt-0.5 max-w-2xl">
-              Consulta un mes o el acumulado de varios meses, con el detalle por Proveedor de Servicio y País
-              Destino. Cada PO queda guardada en el mes de su Fecha Asignación Agente de Carga.
+              Consulta un mes, el acumulado de varios meses o un rango de fechas exacto que elijas, con el detalle
+              por Proveedor de Servicio y País Destino. Cada PO queda guardada en el mes de su Fecha Asignación
+              Agente de Carga.
             </p>
           </div>
         </div>
@@ -364,12 +425,17 @@ export default function AnalisisAgenteCarga({ usuario }: AnalisisAgenteCargaProp
             periodo={periodo}
             desde={desde}
             hasta={hasta}
+            fechaDesde={fechaDesde}
+            fechaHasta={fechaHasta}
             etiquetaSeleccion={etiquetaSeleccion}
             mesesSeleccionados={clavesSeleccionadas.filter((c) => c !== PERIODO_SIN_FECHA).length}
+            diasSeleccionados={diasSeleccionados}
             onCambiarModo={cambiarModo}
             onSeleccionarPeriodo={setPeriodo}
             onCambiarDesde={cambiarDesde}
             onCambiarHasta={cambiarHasta}
+            onCambiarFechaDesde={cambiarFechaDesde}
+            onCambiarFechaHasta={cambiarFechaHasta}
             totalPos={pos.length}
             totalHistorico={totalHistorico}
             minFecha={rangoFechas.min}
@@ -388,17 +454,23 @@ export default function AnalisisAgenteCarga({ usuario }: AnalisisAgenteCargaProp
                 <i className="ri-calendar-close-line text-3xl"></i>
               </div>
               <h2 className="text-lg font-semibold text-gray-900 mt-4">
-                {clavesSeleccionadas.length === 0
-                  ? 'Elegí el rango de meses a consultar'
+                {sinSeleccion
+                  ? modo === 'fechas'
+                    ? 'Elegí el rango de fechas a consultar'
+                    : 'Elegí el rango de meses a consultar'
                   : pos.length === 0
                     ? `No hay detalle guardado para ${periodoLabel}`
                     : 'Todas las POs del periodo están sin proveedor asignado'}
               </h2>
               <p className="text-sm text-gray-500 mt-1 max-w-lg mx-auto">
-                {clavesSeleccionadas.length === 0
-                  ? 'En el modo rango elegí un mes de inicio y un mes de fin para ver el acumulado de la asignación.'
+                {sinSeleccion
+                  ? modo === 'fechas'
+                    ? 'Elegí la fecha de inicio y la fecha de fin para ver la asignación de esos días exactos.'
+                    : 'En el modo rango elegí un mes de inicio y un mes de fin para ver el acumulado de la asignación.'
                   : pos.length === 0
-                    ? 'Elegí otro periodo en el selector o volvé a cargar el Excel para completar el detalle.'
+                    ? modo === 'fechas'
+                      ? 'Ninguna PO tiene su Fecha Asignación dentro de esas fechas. Probá con otro rango o revisá la columna en el Excel.'
+                      : 'Elegí otro periodo en el selector o volvé a cargar el Excel para completar el detalle.'
                     : 'Las POs del periodo no tienen Proveedor de Servicio. Podés incluirlas para ver la distribución por país destino.'}
               </p>
               {pos.length > 0 && (
@@ -434,7 +506,13 @@ export default function AnalisisAgenteCarga({ usuario }: AnalisisAgenteCargaProp
                 onCargarExcel={() => setModalCarga(true)}
               />
 
-              {clavesSeleccionadas[0] === PERIODO_SIN_FECHA ? (
+              {modo === 'fechas' ? (
+                <ComparacionCarga
+                  comparativo={comparativo}
+                  periodoActual={periodoLabel.replace(/[\s/]+/g, '-')}
+                  onVerDetalle={abrirDetalle}
+                />
+              ) : clavesSeleccionadas[0] === PERIODO_SIN_FECHA ? (
                 <div className="bg-white rounded-xl border border-gray-200 px-5 py-3 flex items-start gap-2">
                   <i className="ri-information-line text-gray-400 mt-0.5"></i>
                   <p className="text-[11px] text-gray-500 leading-relaxed">

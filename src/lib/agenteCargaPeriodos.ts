@@ -82,6 +82,27 @@ export function formatearFechaCorta(fecha: string | null): string {
   return `${partes[2]}/${partes[1]}/${partes[0]}`;
 }
 
+const COLUMNAS_POS =
+  'po, etapa, proveedor, proveedor_servicio, agente_carga, ruta_logistica, puerto_arribo, pais_destino, tipo_contenedor, monto_total, etd_inicial, eta_inicial, fecha_asignacion, archivo_origen, cargado_por, cargado_at, periodo';
+
+function mapearFilas(filas: FilaSupabase[]): PoCarga[] {
+  return filas.map((f) => ({
+    po: f.po,
+    etapa: f.etapa || '',
+    proveedor: f.proveedor || '',
+    proveedorServicio: f.proveedor_servicio,
+    agenteCarga: f.agente_carga || '',
+    rutaLogistica: f.ruta_logistica || '',
+    puertoArribo: f.puerto_arribo || '',
+    paisDestino: f.pais_destino,
+    tipoContenedor: f.tipo_contenedor || '',
+    montoTotal: f.monto_total,
+    etdInicial: f.etd_inicial,
+    etaInicial: f.eta_inicial,
+    fechaAsignacion: f.fecha_asignacion,
+  }));
+}
+
 function ordenarPeriodos(lista: PeriodoCarga[]): PeriodoCarga[] {
   return [...lista].sort((a, b) => {
     if (a.periodo === PERIODO_SIN_FECHA) return 1;
@@ -138,21 +159,7 @@ export async function cargarCargaPorPeriodo(periodo: string): Promise<DetallePer
 
   if (filas.length === 0) return { pos: [], meta: null };
 
-  const pos: PoCarga[] = filas.map((f) => ({
-    po: f.po,
-    etapa: f.etapa || '',
-    proveedor: f.proveedor || '',
-    proveedorServicio: f.proveedor_servicio,
-    agenteCarga: f.agente_carga || '',
-    rutaLogistica: f.ruta_logistica || '',
-    puertoArribo: f.puerto_arribo || '',
-    paisDestino: f.pais_destino,
-    tipoContenedor: f.tipo_contenedor || '',
-    montoTotal: f.monto_total,
-    etdInicial: f.etd_inicial,
-    etaInicial: f.eta_inicial,
-    fechaAsignacion: f.fecha_asignacion,
-  }));
+  const pos: PoCarga[] = mapearFilas(filas);
 
   const primero = filas[0];
   const meta: MetaCarga = {
@@ -311,6 +318,98 @@ export function clavesEnRango(
     .map((p) => p.periodo)
     .filter((p) => p !== PERIODO_SIN_FECHA && p >= ini && p <= fin)
     .sort();
+}
+
+/** Rango de fechas exactas ordenado: [inicio, fin] en formato YYYY-MM-DD. */
+export function normalizarRangoFechas(desde: string, hasta: string): [string, string] {
+  return desde <= hasta ? [desde, hasta] : [hasta, desde];
+}
+
+/** "03/11/2026 – 15/11/2026" */
+export function etiquetaRangoFechas(desde: string, hasta: string): string {
+  if (!desde || !hasta) return 'Sin rango de fechas';
+  const [ini, fin] = normalizarRangoFechas(desde, hasta);
+  return `${formatearFechaCorta(ini)} – ${formatearFechaCorta(fin)}`;
+}
+
+function aFechaUTC(fecha: string): Date {
+  const [anio, mes, dia] = fecha.split('-').map(Number);
+  return new Date(Date.UTC(anio || 1970, (mes || 1) - 1, dia || 1));
+}
+
+function fechaISO(fecha: Date): string {
+  return fecha.toISOString().slice(0, 10);
+}
+
+/** Cantidad de días incluidos en el rango (ambos extremos). */
+export function diasDelRango(desde: string, hasta: string): number {
+  if (!desde || !hasta) return 0;
+  const [ini, fin] = normalizarRangoFechas(desde, hasta);
+  const diferencia = aFechaUTC(fin).getTime() - aFechaUTC(ini).getTime();
+  return Math.round(diferencia / 86400000) + 1;
+}
+
+/** Detalle de POs cuya Fecha Asignación cae entre dos fechas exactas. */
+export async function cargarDetallePorFechas(desde: string, hasta: string): Promise<DetallePeriodo> {
+  if (!desde || !hasta) return { pos: [], meta: null };
+  const [ini, fin] = normalizarRangoFechas(desde, hasta);
+
+  const filas: FilaSupabase[] = [];
+  for (let offset = 0; ; offset += TAMANO_PAGINA) {
+    const { data, error } = await supabase
+      .from('agente_carga_pos')
+      .select(COLUMNAS_POS)
+      .gte('fecha_asignacion', ini)
+      .lte('fecha_asignacion', fin)
+      .order('fecha_asignacion', { ascending: true })
+      .range(offset, offset + TAMANO_PAGINA - 1);
+
+    if (error) throw error;
+    const lote = (data || []) as unknown as FilaSupabase[];
+    filas.push(...lote);
+    if (lote.length < TAMANO_PAGINA) break;
+  }
+
+  if (filas.length === 0) return { pos: [], meta: null };
+
+  const primero = filas[0];
+  return {
+    pos: mapearFilas(filas),
+    meta: {
+      archivo: primero.archivo_origen || 'archivo.xlsx',
+      cargadoPor: primero.cargado_por || '',
+      cargadoAt: primero.cargado_at,
+    },
+  };
+}
+
+/**
+ * Detalle del tramo inmediatamente anterior de igual duración, para comparar
+ * un rango de fechas personalizado contra el tramo previo equivalente.
+ */
+export async function cargarTramoAnteriorPorFechas(
+  desde: string,
+  hasta: string
+): Promise<{ filas: FilaComparativo[]; meta: MetaComparativo | null }> {
+  const dias = diasDelRango(desde, hasta);
+  if (dias <= 0) return { filas: [], meta: null };
+
+  const [ini] = normalizarRangoFechas(desde, hasta);
+  const finAnterior = new Date(aFechaUTC(ini).getTime() - 86400000);
+  const iniAnterior = new Date(finAnterior.getTime() - (dias - 1) * 86400000);
+
+  const detalle = await cargarDetallePorFechas(fechaISO(iniAnterior), fechaISO(finAnterior));
+  const filas = agregarPorProveedorPais(detalle.pos);
+  if (filas.length === 0) return { filas: [], meta: null };
+
+  return {
+    filas,
+    meta: {
+      archivo: `Tramo anterior ${formatearFechaCorta(fechaISO(iniAnterior))} – ${formatearFechaCorta(fechaISO(finAnterior))}`,
+      cargadoPor: detalle.meta?.cargadoPor || '',
+      cargadoAt: fechaISO(finAnterior),
+    },
+  };
 }
 
 /** Etiqueta legible del rango: "Octubre 2026 – Noviembre 2026". */

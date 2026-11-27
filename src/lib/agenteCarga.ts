@@ -206,6 +206,45 @@ function paisEnTexto(texto: string): PaisCodigo | null {
   return null;
 }
 
+/** Puertos de arribo reconocidos por país (se usan para inferir el destino). */
+const PUERTOS_DESTINO: { pais: PaisCodigo; puertos: string[] }[] = [
+  {
+    pais: 'VE',
+    puertos: ['la guaira', 'puerto cabello', 'guanta', 'maracaibo', 'puerto la cruz', 'el palito', 'carupano'],
+  },
+  {
+    pais: 'GT',
+    puertos: ['santo tomas', 'santo tomas de castilla', 'puerto quetzal', 'quetzal', 'puerto barrios', 'champerico'],
+  },
+  {
+    pais: 'SV',
+    puertos: ['acajutla', 'la union', 'cutuco'],
+  },
+  {
+    pais: 'CR',
+    puertos: ['moin', 'puerto limon', 'limon', 'puerto caldera', 'caldera', 'puntarenas', 'golfito', 'quepos'],
+  },
+  {
+    pais: 'ZF',
+    puertos: ['zona franca', 'zf', 'overseas logistics operations', 'olo'],
+  },
+];
+
+/**
+ * Deduce el país destino usando únicamente el Puerto de Arribo.
+ * Devuelve 'OTROS' cuando el puerto no permite identificarlo.
+ */
+export function inferirPaisPorPuerto(puerto: string): PaisCodigo {
+  const p = ` ${clave(puerto)} `;
+  if (!p.trim()) return 'OTROS';
+  for (const grupo of PUERTOS_DESTINO) {
+    for (const termino of grupo.puertos) {
+      if (p.includes(` ${termino} `)) return grupo.pais;
+    }
+  }
+  return paisEnTexto(p) || 'OTROS';
+}
+
 /**
  * Deduce el país destino combinando la Ruta Logística con el Puerto de Arribo.
  * ZF tiene prioridad y la ruta manda sobre el puerto cuando hay diferencias.

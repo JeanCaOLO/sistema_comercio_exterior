@@ -6,7 +6,7 @@ import {
   type PeriodoCarga,
 } from '@/lib/agenteCargaPeriodos';
 
-export type ModoSeleccionPeriodo = 'periodo' | 'rango';
+export type ModoSeleccionPeriodo = 'periodo' | 'rango' | 'fechas';
 
 interface FiltroAsignacionProps {
   periodos: PeriodoCarga[];
@@ -14,12 +14,17 @@ interface FiltroAsignacionProps {
   periodo: string;
   desde: string;
   hasta: string;
+  fechaDesde: string;
+  fechaHasta: string;
   etiquetaSeleccion: string;
   mesesSeleccionados: number;
+  diasSeleccionados: number;
   onCambiarModo: (modo: ModoSeleccionPeriodo) => void;
   onSeleccionarPeriodo: (periodo: string) => void;
   onCambiarDesde: (periodo: string) => void;
   onCambiarHasta: (periodo: string) => void;
+  onCambiarFechaDesde: (fecha: string) => void;
+  onCambiarFechaHasta: (fecha: string) => void;
   totalPos: number;
   totalHistorico: number;
   minFecha: string | null;
@@ -33,12 +38,17 @@ export default function FiltroAsignacion({
   periodo,
   desde,
   hasta,
+  fechaDesde,
+  fechaHasta,
   etiquetaSeleccion,
   mesesSeleccionados,
+  diasSeleccionados,
   onCambiarModo,
   onSeleccionarPeriodo,
   onCambiarDesde,
   onCambiarHasta,
+  onCambiarFechaDesde,
+  onCambiarFechaHasta,
   totalPos,
   totalHistorico,
   minFecha,
@@ -48,10 +58,12 @@ export default function FiltroAsignacion({
   const sinFecha = periodos.find((p) => p.periodo === PERIODO_SIN_FECHA);
   const reales = periodos.filter((p) => p.periodo !== PERIODO_SIN_FECHA);
   const esSinFecha = modo === 'periodo' && periodo === PERIODO_SIN_FECHA;
-  const opciones = modo === 'rango' ? reales : periodos;
 
   const claseSelect =
     'w-full px-3 py-2 text-sm border border-gray-300 rounded-md bg-white text-gray-800 focus:outline-none focus:ring-1 focus:ring-teal-500 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed appearance-none';
+
+  const claseInput =
+    'w-full px-3 py-2 text-sm border border-gray-300 rounded-md bg-white text-gray-800 focus:outline-none focus:ring-1 focus:ring-teal-500 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed';
 
   return (
     <section className="bg-white rounded-xl border border-gray-200 px-5 py-4">
@@ -64,7 +76,8 @@ export default function FiltroAsignacion({
             <div className="min-w-0">
               <h2 className="text-sm font-semibold text-gray-900">Periodo de la asignación</h2>
               <p className="text-[11px] text-gray-500 mt-0.5">
-                Consulta un mes o el acumulado de varios meses según la Fecha Asignación Agente de Carga de cada PO.
+                Consulta un mes, el acumulado de varios meses o un rango de fechas exacto según la Fecha
+                Asignación Agente de Carga de cada PO.
               </p>
             </div>
 
@@ -90,6 +103,17 @@ export default function FiltroAsignacion({
                 }`}
               >
                 Rango de meses
+              </button>
+              <button
+                type="button"
+                onClick={() => onCambiarModo('fechas')}
+                className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  modo === 'fechas'
+                    ? 'bg-white text-teal-700 shadow-sm'
+                    : 'text-gray-600 hover:text-gray-900'
+                }`}
+              >
+                Fechas exactas
               </button>
             </div>
           </div>
@@ -117,6 +141,65 @@ export default function FiltroAsignacion({
                   <i className="ri-arrow-down-s-line absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"></i>
                 </div>
               </div>
+            ) : modo === 'fechas' ? (
+              <>
+                <div className="min-w-0 w-full sm:w-[220px]">
+                  <label className="block text-[10px] font-medium uppercase tracking-wide text-gray-500 mb-1">
+                    Fecha desde
+                  </label>
+                  <input
+                    type="date"
+                    value={fechaDesde}
+                    max={fechaHasta || undefined}
+                    onChange={(e) => onCambiarFechaDesde(e.target.value)}
+                    disabled={cargando}
+                    className={claseInput}
+                  />
+                </div>
+
+                <span className="hidden sm:flex w-6 h-9 items-center justify-center text-gray-400 flex-shrink-0">
+                  <i className="ri-arrow-right-line"></i>
+                </span>
+
+                <div className="min-w-0 w-full sm:w-[220px]">
+                  <label className="block text-[10px] font-medium uppercase tracking-wide text-gray-500 mb-1">
+                    Fecha hasta
+                  </label>
+                  <input
+                    type="date"
+                    value={fechaHasta}
+                    min={fechaDesde || undefined}
+                    onChange={(e) => onCambiarFechaHasta(e.target.value)}
+                    disabled={cargando}
+                    className={claseInput}
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pb-1">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-teal-50 text-teal-800 text-[11px] font-medium whitespace-nowrap">
+                    <i className="ri-calendar-2-line"></i>
+                    {diasSeleccionados > 0
+                      ? `${diasSeleccionados} ${diasSeleccionados === 1 ? 'día' : 'días'}`
+                      : 'Sin fechas'}
+                  </span>
+                  {fechaDesde && fechaHasta && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const hoy = new Date();
+                        const anio = hoy.getFullYear();
+                        const mes = String(hoy.getMonth() + 1).padStart(2, '0');
+                        onCambiarFechaDesde(`${anio}-${mes}-01`);
+                        onCambiarFechaHasta(`${anio}-${mes}-${String(hoy.getDate()).padStart(2, '0')}`);
+                      }}
+                      disabled={cargando}
+                      className="px-2.5 py-1.5 rounded-md border border-gray-300 text-[11px] font-medium text-gray-700 hover:bg-gray-50 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <i className="ri-calendar-line mr-1"></i>Mes en curso
+                    </button>
+                  )}
+                </div>
+              </>
             ) : (
               <>
                 <div className="min-w-0 w-full sm:w-[240px]">
@@ -192,7 +275,7 @@ export default function FiltroAsignacion({
         <div className="flex flex-wrap items-start gap-x-6 gap-y-2 xl:justify-end flex-shrink-0">
           <div className="min-w-0">
             <p className="text-[10px] font-medium uppercase tracking-wide text-gray-500">
-              {modo === 'rango' ? 'POs en el rango' : 'POs en el periodo'}
+              {modo === 'rango' ? 'POs en el rango' : modo === 'fechas' ? 'POs en las fechas' : 'POs en el periodo'}
             </p>
             <p className="text-sm font-semibold text-gray-900">
               {formatearEntero(totalPos)}
@@ -227,6 +310,17 @@ export default function FiltroAsignacion({
           <p className="text-[11px] text-amber-800 leading-relaxed">
             Estas POs no tienen Fecha Asignación Agente de Carga en el Excel, por eso no entran en ningún mes.
             Revisá esa columna en el archivo para poder ubicarlas en su periodo.
+          </p>
+        </div>
+      )}
+
+      {modo === 'fechas' && (
+        <div className="mt-3 flex items-start gap-2 rounded-lg bg-gray-50 border border-gray-200 px-3 py-2">
+          <i className="ri-information-line text-gray-400 mt-0.5"></i>
+          <p className="text-[11px] text-gray-600 leading-relaxed">
+            Se cuentan las POs cuya <span className="font-medium text-gray-800">Fecha Asignación Agente de Carga</span> cae
+            dentro de las dos fechas, ambas incluidas. La comparación se arma contra el tramo anterior de la misma
+            cantidad de días.
           </p>
         </div>
       )}
