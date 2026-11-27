@@ -33,7 +33,7 @@ const COLUMNAS_REQUERIDAS = [
   'N° Orden de Compra (PO)',
   'Etapa',
   'Origen / Región',
-  'Fecha Carga Lista Teórica',
+  'Fecha Carga Lista Variable',
   'ETD Estimado',
   'ETA Estimado',
 ];
@@ -324,7 +324,8 @@ export default function ProyeccionCarga({ usuario }: ProyeccionCargaProps) {
                   </span>
                   <div>
                     <p className="text-xs font-semibold text-gray-800">Producción</p>
-                    <p className="text-[11px] text-gray-500">Fecha Carga Lista Teórica + {DIAS_PRODUCCION} días.</p>
+                    <p className="text-[11px] text-gray-500">Fecha Carga Lista Variable + {DIAS_PRODUCCION} días.</p>
+                    <p className="text-[10px] text-gray-400">Si la variable viene vacía, usa la Teórica.</p>
                   </div>
                 </li>
                 <li className="flex items-start gap-2">

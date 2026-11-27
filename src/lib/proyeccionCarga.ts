@@ -10,7 +10,8 @@ import { inferirPaisDestino, inferirPaisPorPuerto } from './agenteCarga';
 // y se sobrescribe completa en cada carga de Excel.
 //
 // Reglas de proyección (una fecha por orden y etapa):
-//  · Producción  → Fecha Carga Lista Teórica + 15 días
+//  · Producción  → Fecha Carga Lista Variable + 15 días
+//                  (si la variable viene vacía, se usa la Teórica)
 //  · Booking     → ETD Estimado + tránsito según región del Puerto de Embarque
 //  · En Tránsito → ETA Estimado (o ETA Variable si no hay ETA)
 // El Puerto de Embarque define la región de origen y, con eso, los días de
@@ -414,9 +415,13 @@ const COLUMNAS: Record<string, string[]> = {
     'region de origen', 'region origen', 'origen region', 'pais de origen', 'pais origen',
     'country of origin', 'source region', 'origin country', 'origen', 'region', 'origin',
   ],
+  fechaCargaListaVariable: [
+    'fecha carga lista variable', 'fecha de carga lista variable', 'carga lista variable',
+    'fecha cl variable', 'cl variable', 'date variable date', 'variable date', 'cl var',
+  ],
   fechaCargaLista: [
     'fecha carga lista teorica', 'fecha de carga lista teorica', 'carga lista teorica', 'cl teorica',
-    'fecha carga lista', 'fecha cl', 'cl variable', 'carga lista', 'cargo ready date', 'crd',
+    'fecha carga lista', 'fecha cl', 'carga lista', 'cargo ready date', 'crd',
   ],
   etdEstimado: ['etd estimado', 'etd proyectado', 'fecha etd estimado', 'etd'],
   etaEstimado: ['eta estimado', 'eta confirmado', 'fecha eta estimado', 'eta'],
@@ -435,6 +440,20 @@ function indiceColumna(encabezados: string[], candidatos: string[]): number {
   }
   for (const candidato of candidatos) {
     const parcial = claves.findIndex((k) => k.includes(candidato));
+    if (parcial >= 0) return parcial;
+  }
+  return -1;
+}
+
+/** Igual que indiceColumna, pero nunca devuelve una de las columnas ya usadas. */
+function indiceColumnaEvitando(encabezados: string[], candidatos: string[], evitados: number[]): number {
+  const claves = encabezados.map(clave);
+  for (const candidato of candidatos) {
+    const exacto = claves.findIndex((k, i) => k === candidato && !evitados.includes(i));
+    if (exacto >= 0) return exacto;
+  }
+  for (const candidato of candidatos) {
+    const parcial = claves.findIndex((k, i) => k.includes(candidato) && !evitados.includes(i));
     if (parcial >= 0) return parcial;
   }
   return -1;
@@ -677,6 +696,13 @@ export async function parsearExcelProyeccion(archivo: File): Promise<ResultadoPr
   Object.entries(COLUMNAS).forEach(([campo, candidatos]) => {
     indices[campo] = indiceColumna(encabezados, candidatos);
   });
+  // La Carga Lista Variable es la fecha real de Producción; la Teórica queda
+  // como respaldo cuando la variable viene vacía.
+  indices.fechaCargaLista = indiceColumnaEvitando(
+    encabezados,
+    COLUMNAS.fechaCargaLista,
+    indices.fechaCargaListaVariable >= 0 ? [indices.fechaCargaListaVariable] : []
+  );
   indices.puertoEmbarque = indicePuertoEmbarque(encabezados, filas);
 
   // Respaldo por contenido: si el encabezado no se encontró (o apunta a una
@@ -715,8 +741,10 @@ export async function parsearExcelProyeccion(archivo: File): Promise<ResultadoPr
     }
   }
 
-  if (indices.fechaCargaLista < 0) {
-    advertencias.push('No se detectó la columna "Fecha Carga Lista Teórica": las POs en Producción quedarán sin fecha proyectada.');
+  if (indices.fechaCargaListaVariable < 0 && indices.fechaCargaLista < 0) {
+    advertencias.push('No se detectó la columna "Fecha Carga Lista Variable" ni la Teórica: las POs en Producción quedarán sin fecha proyectada.');
+  } else if (indices.fechaCargaListaVariable < 0) {
+    advertencias.push('No se detectó la columna "Fecha Carga Lista Variable": en Producción se está usando la Carga Lista Teórica.');
   }
   if (indices.etdEstimado < 0) {
     const alternativa = indiceColumna(encabezados, ['etd inicial']);
@@ -761,6 +789,8 @@ export async function parsearExcelProyeccion(archivo: File): Promise<ResultadoPr
   let duplicadas = 0;
   let excluidas = 0;
   let origenDesconocido = 0;
+  let clVariable = 0;
+  let clTeoricaRespaldo = 0;
 
   filas.forEach((fila) => {
     if (!Array.isArray(fila)) return;
@@ -786,8 +816,18 @@ export async function parsearExcelProyeccion(archivo: File): Promise<ResultadoPr
     const paisPorPuerto = inferirPaisPorPuerto(puerto);
     const paisDestino = paisPorPuerto !== 'OTROS' ? paisPorPuerto : inferirPaisDestino(ruta, puerto);
 
+    // Producción se proyecta con la Carga Lista VARIABLE (fecha real de
+    // embarque). Solo si viene vacía se toma la Teórica como respaldo.
+    const cargaListaVariable = aFechaIso(valor(fila, 'fechaCargaListaVariable'));
+    const cargaListaTeorica = aFechaIso(valor(fila, 'fechaCargaLista'));
+    const cargaLista = cargaListaVariable || cargaListaTeorica;
+    if (etapaProyeccion === 'produccion') {
+      if (cargaListaVariable) clVariable += 1;
+      else if (cargaListaTeorica) clTeoricaRespaldo += 1;
+    }
+
     const fechas = {
-      cargaLista: aFechaIso(valor(fila, 'fechaCargaLista')),
+      cargaLista,
       etd: aFechaIso(valor(fila, 'etdEstimado')),
       eta: aFechaIso(valor(fila, 'etaEstimado')),
       etaVariable: aFechaIso(valor(fila, 'etaVariable')),
@@ -832,6 +872,16 @@ export async function parsearExcelProyeccion(archivo: File): Promise<ResultadoPr
   const sinFecha = pos.filter((p) => !p.fechaProyectada).length;
   if (sinFecha > 0) {
     advertencias.push(`${sinFecha} POs quedaron sin fecha proyectada porque les falta la fecha base de su etapa.`);
+  }
+  if (clVariable > 0) {
+    advertencias.push(
+      `Producción se calculó con la Fecha Carga Lista Variable en ${clVariable} POs (Carga Lista Variable + ${DIAS_PRODUCCION} días).`
+    );
+  }
+  if (clTeoricaRespaldo > 0) {
+    advertencias.push(
+      `${clTeoricaRespaldo} POs en Producción no tienen Fecha Carga Lista Variable cargada: se usó la Teórica como respaldo.`
+    );
   }
   if (origenDesconocido > 0) {
     advertencias.push(
