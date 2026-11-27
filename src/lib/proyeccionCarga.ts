@@ -10,7 +10,7 @@ import { inferirPaisDestino, inferirPaisPorPuerto } from './agenteCarga';
 // y se sobrescribe completa en cada carga de Excel.
 //
 // Reglas de proyección (una fecha por orden y etapa):
-//  · Producción  → Fecha Carga Lista Variable + 15 días
+//  · Producción  → Fecha Carga Lista Variable + 15 días + tránsito según región
 //                  (si la variable viene vacía, se usa la Teórica)
 //  · Booking     → ETD Estimado + tránsito según región del Puerto de Embarque
 //  · En Tránsito → ETA Estimado (o ETA Variable si no hay ETA)
@@ -48,7 +48,7 @@ export const ETAPAS_PROYECCION: {
   {
     id: 'produccion',
     nombre: 'Producción',
-    detalle: 'CL variable + 15 días',
+    detalle: 'CL variable + 15 días + tránsito',
     chip: 'bg-violet-50 text-violet-800 border border-violet-100',
     texto: 'text-violet-700',
     barra: 'bg-violet-500',
@@ -380,11 +380,14 @@ function calcularProyeccion(
 } {
   if (etapaProyeccion === 'produccion') {
     const base = fechas.cargaLista;
+    // Producción = Carga Lista Variable + 15 días + días de tránsito del origen.
+    const transito = TRANSITO_POR_REGION[region] || 0;
+    const dias = DIAS_PRODUCCION + transito;
     return {
       fechaBase: base,
-      diasAgregados: DIAS_PRODUCCION,
-      diasTransito: 0,
-      fechaProyectada: base ? sumarDias(base, DIAS_PRODUCCION) : null,
+      diasAgregados: dias,
+      diasTransito: transito,
+      fechaProyectada: base ? sumarDias(base, dias) : null,
     };
   }
   if (etapaProyeccion === 'booking') {
@@ -875,7 +878,7 @@ export async function parsearExcelProyeccion(archivo: File): Promise<ResultadoPr
   }
   if (clVariable > 0) {
     advertencias.push(
-      `Producción se calculó con la Fecha Carga Lista Variable en ${clVariable} POs (Carga Lista Variable + ${DIAS_PRODUCCION} días).`
+      `Producción se calculó con la Fecha Carga Lista Variable en ${clVariable} POs (Carga Lista Variable + ${DIAS_PRODUCCION} días + tránsito según el origen).`
     );
   }
   if (clTeoricaRespaldo > 0) {

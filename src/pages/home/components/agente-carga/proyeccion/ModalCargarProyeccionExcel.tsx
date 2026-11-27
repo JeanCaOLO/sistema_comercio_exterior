@@ -217,7 +217,7 @@ export default function ModalCargarProyeccionExcel({
                   ))}
                 </div>
                 <p className="text-[11px] text-gray-500 mt-2">
-                  Los días de tránsito se aplican sobre el ETD de las POs en Booking.
+                  Los días de tránsito se aplican sobre la CL variable (Producción) y sobre el ETD (Booking).
                 </p>
               </div>
 
@@ -238,7 +238,7 @@ export default function ModalCargarProyeccionExcel({
                   <i className="ri-information-line"></i>Reglas que se están aplicando
                 </p>
                 <p className="text-xs text-teal-800 leading-relaxed">
-                  Producción = <strong>CL teórica + {DIAS_PRODUCCION} días</strong>. Booking ={' '}
+                  Producción = <strong>CL variable + {DIAS_PRODUCCION} días + tránsito según el origen</strong>. Booking ={' '}
                   <strong>ETD + tránsito según el puerto de embarque</strong>. Tránsito = <strong>ETA estimado o variable</strong>.
                   El puerto de arribo define el país destino. Se toma una sola fecha por orden y etapa.
                 </p>

@@ -20,6 +20,7 @@ import {
   type PoProyeccion,
   type SemanaProyeccion,
 } from '@/lib/proyeccionCarga';
+import MultiSelectFiltro, { type OpcionMultiSelect } from '@/pages/home/components/MultiSelectFiltro';
 import TarjetasProyeccion from './TarjetasProyeccion';
 import TablaProyeccionSemanal from './TablaProyeccionSemanal';
 import ModalCargarProyeccionExcel from './ModalCargarProyeccionExcel';
@@ -58,6 +59,7 @@ export default function ProyeccionCarga({ usuario }: ProyeccionCargaProps) {
     cantidad: 12,
   }));
   const [detalle, setDetalle] = useState<{ etapa: EtapaProyeccion; semana: SemanaProyeccion } | null>(null);
+  const [rutasSeleccionadas, setRutasSeleccionadas] = useState<string[]>([]);
 
   const opciones = useMemo(() => opcionesSemana(52, 104), []);
 
@@ -105,14 +107,38 @@ export default function ProyeccionCarga({ usuario }: ProyeccionCargaProps) {
     [aplicado]
   );
 
-  const proyeccion = useMemo(() => construirProyeccion(pos, semanas), [pos, semanas]);
+  // ---- Filtro por Ruta Logística ----
+  const opcionesRutas = useMemo<OpcionMultiSelect[]>(() => {
+    const mapa = new Map<string, number>();
+    pos.forEach((p) => {
+      const valor = (p.rutaLogistica || '').trim();
+      mapa.set(valor, (mapa.get(valor) || 0) + 1);
+    });
+    return Array.from(mapa.entries())
+      .sort((a, b) => {
+        if (a[0] === '') return 1;
+        if (b[0] === '') return -1;
+        return a[0].localeCompare(b[0], 'es');
+      })
+      .map(([valor, total]) => ({
+        value: valor,
+        label: `${valor || 'Sin ruta logística'} · ${formatearEntero(total)}`,
+      }));
+  }, [pos]);
+
+  const posFiltradas = useMemo(() => {
+    if (rutasSeleccionadas.length === 0) return pos;
+    return pos.filter((p) => rutasSeleccionadas.includes((p.rutaLogistica || '').trim()));
+  }, [pos, rutasSeleccionadas]);
+
+  const proyeccion = useMemo(() => construirProyeccion(posFiltradas, semanas), [posFiltradas, semanas]);
 
   const sinFecha = useMemo(
-    () => pos.filter((p) => p.etapaProyeccion && !p.fechaProyectada).length,
-    [pos]
+    () => posFiltradas.filter((p) => p.etapaProyeccion && !p.fechaProyectada).length,
+    [posFiltradas]
   );
 
-  const regiones = useMemo(() => conteoPorRegion(pos), [pos]);
+  const regiones = useMemo(() => conteoPorRegion(posFiltradas), [posFiltradas]);
 
   const rangoTexto = semanas.length > 0
     ? `${semanas[0].corta} → ${semanas[semanas.length - 1].corta}`
@@ -147,8 +173,8 @@ export default function ProyeccionCarga({ usuario }: ProyeccionCargaProps) {
   };
 
   const detallePos = useMemo(
-    () => (detalle ? filtrarDetalle(pos, detalle.etapa, detalle.semana) : []),
-    [detalle, pos]
+    () => (detalle ? filtrarDetalle(posFiltradas, detalle.etapa, detalle.semana) : []),
+    [detalle, posFiltradas]
   );
 
   const primera = semanas[0];
@@ -285,6 +311,18 @@ export default function ProyeccionCarga({ usuario }: ProyeccionCargaProps) {
               >
                 <i className="ri-play-line mr-1.5"></i>Aplicar
               </button>
+              <div className="min-w-0 w-full sm:w-64">
+                <label className="block text-[11px] font-semibold uppercase tracking-wide text-gray-500 mb-1.5">
+                  Ruta logística
+                </label>
+                <MultiSelectFiltro
+                  opciones={opcionesRutas}
+                  seleccionados={rutasSeleccionadas}
+                  onChange={setRutasSeleccionadas}
+                  placeholder="Todas las rutas"
+                  icono="ri-route-line"
+                />
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -292,6 +330,12 @@ export default function ProyeccionCarga({ usuario }: ProyeccionCargaProps) {
                 <i className="ri-calendar-check-line"></i>
                 {primera?.etiqueta} → {ultima?.etiqueta}
               </span>
+              {rutasSeleccionadas.length > 0 && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-amber-50 text-amber-800 text-xs font-medium whitespace-nowrap">
+                  <i className="ri-filter-3-line"></i>
+                  {formatearEntero(posFiltradas.length)} de {formatearEntero(pos.length)} POs
+                </span>
+              )}
               {meta && (
                 <span className="text-[11px] text-gray-400">
                   {meta.archivo} · {formatearEntero(meta.totalPos)} POs ·{' '}
@@ -324,7 +368,7 @@ export default function ProyeccionCarga({ usuario }: ProyeccionCargaProps) {
                   </span>
                   <div>
                     <p className="text-xs font-semibold text-gray-800">Producción</p>
-                    <p className="text-[11px] text-gray-500">Fecha Carga Lista Variable + {DIAS_PRODUCCION} días.</p>
+                    <p className="text-[11px] text-gray-500">Fecha Carga Lista Variable + {DIAS_PRODUCCION} días + tránsito del origen.</p>
                     <p className="text-[10px] text-gray-400">Si la variable viene vacía, usa la Teórica.</p>
                   </div>
                 </li>
@@ -362,7 +406,7 @@ export default function ProyeccionCarga({ usuario }: ProyeccionCargaProps) {
               </div>
               <ul className="space-y-2">
                 {regiones.map((r) => {
-                  const pct = pos.length > 0 ? Math.round((r.total / pos.length) * 100) : 0;
+                  const pct = posFiltradas.length > 0 ? Math.round((r.total / posFiltradas.length) * 100) : 0;
                   return (
                     <li key={r.region} className="flex items-center gap-3">
                       <span className="w-20 text-xs font-medium text-gray-700 whitespace-nowrap">{r.region}</span>
@@ -413,6 +457,7 @@ export default function ProyeccionCarga({ usuario }: ProyeccionCargaProps) {
           onClose={() => setModalCarga(false)}
           onGuardado={() => {
             setModalCarga(false);
+            setRutasSeleccionadas([]);
             cargar(true);
           }}
         />

@@ -23,7 +23,7 @@ export default function TarjetasProyeccion({ proyeccion, semanas, sinFecha }: Ta
     {
       titulo: 'En producción',
       valor: formatearEntero(proyeccion.porEtapa.produccion),
-      detalle: 'CL variable + 15 días',
+      detalle: 'CL variable + 15 días + tránsito',
       icono: 'ri-tools-line',
       barra: 'bg-violet-500',
       valorColor: 'text-violet-700',

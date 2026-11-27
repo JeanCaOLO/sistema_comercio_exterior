@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { formatearEntero, PAISES_INFO } from '@/lib/agenteCarga';
 import { descargarExcel } from '@/lib/exportar';
 import {
+  DIAS_PRODUCCION,
   formatearFechaCorta,
   infoEtapa,
   TRANSITO_POR_REGION,
@@ -63,6 +64,7 @@ export default function ModalDetalleProyeccion({
         Etapa: p.etapa,
         'Puerto de embarque': p.origen,
         Región: p.region,
+        'Ruta logística': p.rutaLogistica || '',
         'Tránsito (días)': p.diasTransito || '',
         [`${ETIQUETA_BASE[etapa]}`]: p.fechaBase || '',
         'Días agregados': p.diasAgregados,
@@ -128,12 +130,13 @@ export default function ModalDetalleProyeccion({
         </div>
 
         <div className="max-h-[58vh] overflow-auto">
-          <table className="w-full text-sm border-collapse min-w-[940px]">
+          <table className="w-full text-sm border-collapse min-w-[1080px]">
             <thead className="sticky top-0 bg-gray-50 z-10">
               <tr className="text-left text-[11px] uppercase tracking-wide text-gray-500">
                 <th className="px-4 py-2.5 font-semibold whitespace-nowrap">PO</th>
                 <th className="px-4 py-2.5 font-semibold whitespace-nowrap">Etapa</th>
                 <th className="px-4 py-2.5 font-semibold whitespace-nowrap">Embarque / Región</th>
+                <th className="px-4 py-2.5 font-semibold whitespace-nowrap">Ruta logística</th>
                 <th className="px-4 py-2.5 font-semibold whitespace-nowrap">{ETIQUETA_BASE[etapa]}</th>
                 <th className="px-4 py-2.5 font-semibold text-center whitespace-nowrap">Días</th>
                 <th className="px-4 py-2.5 font-semibold whitespace-nowrap">Fecha proyectada</th>
@@ -155,17 +158,26 @@ export default function ModalDetalleProyeccion({
                       <p className="text-[10px] text-gray-400 truncate max-w-[160px]" title={p.origen}>{p.origen}</p>
                     )}
                   </td>
+                  <td className="px-4 py-2.5 text-xs text-gray-700">
+                    {p.rutaLogistica ? (
+                      <p className="truncate max-w-[180px]" title={p.rutaLogistica}>{p.rutaLogistica}</p>
+                    ) : (
+                      <span className="text-gray-300">—</span>
+                    )}
+                  </td>
                   <td className="px-4 py-2.5 text-gray-600 text-xs whitespace-nowrap">{formatearFechaCorta(p.fechaBase)}</td>
                   <td className="px-4 py-2.5 text-center text-xs whitespace-nowrap">
-                    {etapa === 'booking' ? (
+                    {etapa === 'booking' && (
                       <span className="inline-flex items-center rounded bg-emerald-50 text-emerald-700 font-semibold px-1.5 py-0.5">
                         +{TRANSITO_POR_REGION[p.region]}
                       </span>
-                    ) : (
+                    )}
+                    {etapa === 'produccion' && (
                       <span className="inline-flex items-center rounded bg-violet-50 text-violet-700 font-semibold px-1.5 py-0.5">
-                        +{p.diasAgregados}
+                        +{DIAS_PRODUCCION}+{TRANSITO_POR_REGION[p.region]}
                       </span>
                     )}
+                    {etapa === 'transito' && <span className="text-gray-300">—</span>}
                   </td>
                   <td className="px-4 py-2.5 text-xs font-semibold text-gray-900 whitespace-nowrap">
                     {formatearFechaCorta(p.fechaProyectada)}
@@ -196,7 +208,7 @@ export default function ModalDetalleProyeccion({
               ))}
               {filtradas.length === 0 && (
                 <tr>
-                  <td colSpan={9} className="px-4 py-12 text-center text-gray-400">
+                  <td colSpan={10} className="px-4 py-12 text-center text-gray-400">
                     <i className="ri-inbox-line text-3xl mb-2 block"></i>
                     No hay POs que coincidan con la búsqueda.
                   </td>
