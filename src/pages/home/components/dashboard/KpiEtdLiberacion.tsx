@@ -61,6 +61,7 @@ export default function KpiEtdLiberacion({ resultado, metaDias }: Props) {
       'PO/Tiquetera': f.po_tiquetera,
       'EXP ID': f.exp_id || '-',
       Solicitante: f.solicitante || '—',
+      'Fecha Asignado': formatearFechaCorta(f.fechaAsignado),
       Estado: f.estado_expediente,
       ETD: formatearFechaCorta(f.etd),
       [`Fecha límite (ETD + ${metaDias} hábiles)`]: formatearFechaCorta(f.fechaLimite),
@@ -273,6 +274,7 @@ export default function KpiEtdLiberacion({ resultado, metaDias }: Props) {
                     <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">PO / Tiquetera</th>
                     <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">EXP ID</th>
                     <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Solicitante</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Fecha Asignado</th>
                     <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Estado</th>
                     <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">ETD</th>
                     <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Límite</th>
@@ -297,6 +299,9 @@ export default function KpiEtdLiberacion({ resultado, metaDias }: Props) {
                       </td>
                       <td className="px-4 py-3 text-sm text-gray-600 whitespace-nowrap">
                         {fila.solicitante || '—'}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-gray-500 whitespace-nowrap">
+                        {fila.fechaAsignado ? formatearFechaCorta(fila.fechaAsignado) : '—'}
                       </td>
                       <td className="px-4 py-3">
                         <span className="inline-block px-2 py-1 bg-teal-100 text-teal-800 text-xs font-medium rounded-full whitespace-nowrap">
@@ -341,7 +346,7 @@ export default function KpiEtdLiberacion({ resultado, metaDias }: Props) {
                   ))}
                   {filasFiltradas.length === 0 && (
                     <tr>
-                      <td colSpan={9} className="px-6 py-12 text-center text-gray-400">
+                      <td colSpan={10} className="px-6 py-12 text-center text-gray-400">
                         <i className="ri-inbox-line text-4xl mb-2"></i>
                         <p className="text-sm">No hay POs para mostrar</p>
                       </td>

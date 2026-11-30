@@ -11,6 +11,7 @@ export interface FilaEtdMcg {
   po_tiquetera: string;
   exp_id: string;
   solicitante: string;
+  fechaAsignado: string;
   etd: string;
   fechaNotificado: string;
   dias: number;
@@ -41,6 +42,7 @@ export default function ModalDetalleMcg({ tipo, filas, total, cumplen, noCumplen
         'PO/Tiquetera': f.po_tiquetera,
         'EXP ID': f.exp_id || '-',
         'Solicitante': f.solicitante,
+        'Fecha Asignado': formatearFechaCorta(f.fechaAsignado),
         'Carga de Factura': formatearFechaCorta(f.fechaCargaDocumentos),
         'Fecha Liberación': formatearFechaCorta(f.fechaLiberacion),
         'Días (Factura → Liberación)': f.dias,
@@ -53,6 +55,7 @@ export default function ModalDetalleMcg({ tipo, filas, total, cumplen, noCumplen
         'PO/Tiquetera': f.po_tiquetera,
         'EXP ID': f.exp_id || '-',
         'Solicitante': f.solicitante,
+        'Fecha Asignado': formatearFechaCorta(f.fechaAsignado),
         'ETD': formatearFechaCorta(f.etd),
         'Fecha Notificado': formatearFechaCorta(f.fechaNotificado),
         'Días (ETD → Notificado)': f.dias,
@@ -119,6 +122,7 @@ export default function ModalDetalleMcg({ tipo, filas, total, cumplen, noCumplen
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">PO / Tiquetera</th>
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">EXP ID</th>
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Solicitante</th>
+                <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Fecha Asignado</th>
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">
                   {esCreacion ? 'Carga de Factura' : 'ETD'}
                 </th>
@@ -137,6 +141,9 @@ export default function ModalDetalleMcg({ tipo, filas, total, cumplen, noCumplen
                     <td className="px-4 py-3 text-sm font-medium text-gray-900 whitespace-nowrap">{f.po_tiquetera}</td>
                     <td className="px-4 py-3 text-sm text-gray-600 whitespace-nowrap">{f.exp_id || '-'}</td>
                     <td className="px-4 py-3 text-sm text-gray-600 whitespace-nowrap">{f.solicitante}</td>
+                    <td className="px-4 py-3 text-xs text-gray-500 whitespace-nowrap">
+                      {f.fechaAsignado ? formatearFechaCorta(f.fechaAsignado) : '—'}
+                    </td>
                     <td className="px-4 py-3 text-sm text-gray-600 whitespace-nowrap">
                       {esCreacion
                         ? formatearFechaCorta((f as FilaCreacionMcg).fechaCargaDocumentos)
@@ -168,7 +175,7 @@ export default function ModalDetalleMcg({ tipo, filas, total, cumplen, noCumplen
               })}
               {filas.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-6 py-12 text-center text-gray-400">
+                  <td colSpan={8} className="px-6 py-12 text-center text-gray-400">
                     <i className="ri-inbox-line text-4xl mb-2"></i>
                     <p className="text-sm">No hay POs para mostrar</p>
                   </td>

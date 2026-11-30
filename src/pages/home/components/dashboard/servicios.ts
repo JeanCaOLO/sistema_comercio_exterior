@@ -5,7 +5,11 @@ import { supabase } from '@/lib/supabase';
 import { consultarPorIds } from '@/lib/consultas';
 import { diasHabilesEntre } from '@/lib/fechas';
 import { calcularKpisZf, type ResultadoKpisZf } from '@/lib/kpisZf';
-import { calcularKpiCreacionExpediente } from '@/lib/kpisCreacion';
+import {
+  calcularKpiCreacionExpediente,
+  cargarFechasAsignado,
+  fechaAsignacionExpediente,
+} from '@/lib/kpisCreacion';
 import type { FilaCreacionMcg, FilaEtdMcg } from '@/pages/home/components/ModalDetalleMcg';
 import type { FilaEtdNotificado } from '@/pages/home/components/dashboard/ModalDetalleEtdNotificado';
 import type { FilaAsignadoNotificado } from '@/pages/home/components/dashboard/ModalDetalleAsignadoNotificado';
@@ -482,6 +486,7 @@ export const calcularKpisMcg = async (
     po_tiquetera: f.po_tiquetera,
     exp_id: f.exp_id,
     solicitante: f.solicitante,
+    fechaAsignado: f.fechaAsignado,
     fechaCargaDocumentos: f.fechaCargaDocumentos,
     fechaLiberacion: f.fechaLiberacion,
     dias: f.dias,
@@ -495,6 +500,7 @@ export const calcularKpisMcg = async (
   }
 
   const ids = conEtd.map((e) => e.id);
+  const fechasAsignadoEtd = await cargarFechasAsignado(ids);
   const tiemposNotif = await consultarPorIds(
     'expedientes_tiempos_estados',
     'expediente_id, fecha_inicio',
@@ -531,6 +537,7 @@ export const calcularKpisMcg = async (
       po_tiquetera: exp.po_tiquetera,
       exp_id: exp.exp_id || '',
       solicitante: exp.solicitante || '',
+      fechaAsignado: fechaAsignacionExpediente(exp, fechasAsignadoEtd),
       etd: exp.etd,
       fechaNotificado: fechaNotif,
       dias: redondear(dias),

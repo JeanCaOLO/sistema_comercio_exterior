@@ -1,6 +1,10 @@
 import { diasHabilesEntre, parseFechaSegura, sumarDiasHabiles } from './fechas';
 import { consultarPorIds } from './consultas';
-import { cargarFechasLiberacion } from './kpisCreacion';
+import {
+  cargarFechasAsignado,
+  cargarFechasLiberacion,
+  fechaAsignacionExpediente,
+} from './kpisCreacion';
 
 // ── Metas de los KPIs de facturación / notificación (Dropship) ──
 export const META_FACTURACION_DIAS = 5;
@@ -321,6 +325,8 @@ export interface FilaEtdLiberacion {
   exp_id: string;
   solicitante: string;
   estado_expediente: string;
+  /** Fecha en que el expediente fue asignado. */
+  fechaAsignado: string;
   etd: string;
   fechaLimite: string;
   fechaLiberacion: string;
@@ -371,7 +377,9 @@ export async function calcularKpiEtdLiberacion(
   const sinEtd = expDropship.length - conEtd.length;
   if (conEtd.length === 0) return { ...RESULTADO_ETD_LIBERACION_VACIO, sinEtd };
 
-  const fechasLiberacion = await cargarFechasLiberacion(conEtd.map((exp) => exp.id));
+  const idsEtd = conEtd.map((exp) => exp.id);
+  const fechasLiberacion = await cargarFechasLiberacion(idsEtd);
+  const fechasAsignado = await cargarFechasAsignado(idsEtd);
 
   const filas: FilaEtdLiberacion[] = [];
   let pendientes = 0;
@@ -395,6 +403,7 @@ export async function calcularKpiEtdLiberacion(
       exp_id: exp.exp_id || '',
       solicitante: exp.solicitante || '',
       estado_expediente: exp.estado_expediente || '—',
+      fechaAsignado: fechaAsignacionExpediente(exp, fechasAsignado),
       etd,
       fechaLimite,
       fechaLiberacion,

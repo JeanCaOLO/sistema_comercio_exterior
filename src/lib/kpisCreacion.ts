@@ -75,6 +75,57 @@ export async function cargarFechasLiberacion(ids: string[]): Promise<Record<stri
   return fechas;
 }
 
+/**
+ * Mapa expediente_id → fecha ISO en que el expediente pasó al estado "Asignado".
+ * Se usa solo como dato informativo en los detalles de POs.
+ */
+export async function cargarFechasAsignado(ids: string[]): Promise<Record<string, string>> {
+  const fechas: Record<string, string> = {};
+  if (!ids || ids.length === 0) return fechas;
+
+  const tiempos = await consultarPorIds(
+    'expedientes_tiempos_estados',
+    'expediente_id, fecha_inicio',
+    'expediente_id',
+    ids,
+    (consulta) => consulta.eq('estado_nuevo', 'Asignado')
+  );
+
+  tiempos.forEach((t: any) => {
+    if (!t.fecha_inicio) return;
+    if (!fechas[t.expediente_id] || t.fecha_inicio < fechas[t.expediente_id]) {
+      fechas[t.expediente_id] = t.fecha_inicio;
+    }
+  });
+
+  // Respaldo: historial de cambios de estado
+  const faltantes = ids.filter((id) => !fechas[id]);
+  if (faltantes.length > 0) {
+    const historial = await consultarPorIds(
+      'expedientes_historial',
+      'expediente_id, fecha_cambio',
+      'expediente_id',
+      faltantes,
+      (consulta) => consulta.eq('campo_modificado', 'Estado').eq('valor_nuevo', 'Asignado')
+    );
+    historial.forEach((h: any) => {
+      if (!h.fecha_cambio) return;
+      if (!fechas[h.expediente_id] || h.fecha_cambio < fechas[h.expediente_id]) {
+        fechas[h.expediente_id] = h.fecha_cambio;
+      }
+    });
+  }
+
+  return fechas;
+}
+
+/** Fecha de asignación con respaldo en la creación del expediente. */
+export const fechaAsignacionExpediente = (
+  exp: any,
+  fechasAsignado: Record<string, string>
+): string =>
+  fechasAsignado[exp?.id] || exp?.created_at || exp?.fecha_creacion_expediente || '';
+
 /** Diferencia en días naturales (para mostrar junto a los días hábiles). */
 const diasNaturales = (inicio: string | Date, fin: string | Date): number => {
   const a = typeof inicio === 'string' ? parseFechaSegura(inicio) : new Date(inicio);
@@ -195,6 +246,8 @@ export interface FilaCreacionExpediente {
   po_tiquetera: string;
   exp_id: string;
   solicitante: string;
+  /** Fecha en que el expediente fue asignado. */
+  fechaAsignado: string;
   fechaCargaDocumentos: string;
   fechaLiberacion: string;
   dias: number;
@@ -233,6 +286,7 @@ export async function calcularKpiCreacionExpediente(
 
   // Fecha real de llegada a liberación (tiempos por estado + historial)
   const fechaLiberacionPorExp = await cargarFechasLiberacion(ids);
+  const fechasAsignado = await cargarFechasAsignado(ids);
 
   const filas: FilaCreacionExpediente[] = [];
 
@@ -250,6 +304,7 @@ export async function calcularKpiCreacionExpediente(
       po_tiquetera: exp.po_tiquetera,
       exp_id: exp.exp_id || '',
       solicitante: exp.solicitante || '',
+      fechaAsignado: fechaAsignacionExpediente(exp, fechasAsignado),
       fechaCargaDocumentos: inicio,
       fechaLiberacion,
       dias: redondear(dias),
