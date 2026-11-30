@@ -330,6 +330,30 @@ export default function ProyeccionCarga({ usuario }: ProyeccionCargaProps) {
                 <i className="ri-calendar-check-line"></i>
                 {primera?.etiqueta} → {ultima?.etiqueta}
               </span>
+              {rutasSeleccionadas.map((ruta) => (
+                <span
+                  key={ruta || 'sin-ruta'}
+                  className="inline-flex items-center gap-1 pl-2.5 pr-1 py-1 rounded-full bg-teal-600 text-white text-xs font-medium whitespace-nowrap"
+                >
+                  <i className="ri-route-line text-[11px]"></i>
+                  {ruta || 'Sin ruta logística'}
+                  <button
+                    onClick={() => setRutasSeleccionadas((prev) => prev.filter((r) => r !== ruta))}
+                    className="w-5 h-5 flex items-center justify-center rounded-full hover:bg-white/20 transition-colors cursor-pointer"
+                    aria-label={`Quitar ${ruta || 'Sin ruta logística'}`}
+                  >
+                    <i className="ri-close-line text-[11px]"></i>
+                  </button>
+                </span>
+              ))}
+              {rutasSeleccionadas.length > 1 && (
+                <button
+                  onClick={() => setRutasSeleccionadas([])}
+                  className="text-[11px] font-medium text-gray-500 hover:text-red-600 underline whitespace-nowrap cursor-pointer"
+                >
+                  Quitar todas
+                </button>
+              )}
               {rutasSeleccionadas.length > 0 && (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-amber-50 text-amber-800 text-xs font-medium whitespace-nowrap">
                   <i className="ri-filter-3-line"></i>

@@ -27,6 +27,7 @@ export default function MultiSelectFiltro({
   icono = 'ri-filter-3-line',
 }: MultiSelectFiltroProps) {
   const [open, setOpen] = useState(false);
+  const [busqueda, setBusqueda] = useState('');
   const ref = useRef<HTMLDivElement>(null);
 
   // Cerrar al hacer clic fuera
@@ -36,9 +37,20 @@ export default function MultiSelectFiltro({
         setOpen(false);
       }
     };
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
     document.addEventListener('mousedown', onClickFuera);
-    return () => document.removeEventListener('mousedown', onClickFuera);
+    document.addEventListener('keydown', onEscape);
+    return () => {
+      document.removeEventListener('mousedown', onClickFuera);
+      document.removeEventListener('keydown', onEscape);
+    };
   }, []);
+
+  useEffect(() => {
+    if (!open) setBusqueda('');
+  }, [open]);
 
   const toggle = (value: string) => {
     if (seleccionados.includes(value)) {
@@ -47,6 +59,12 @@ export default function MultiSelectFiltro({
       onChange([...seleccionados, value]);
     }
   };
+
+  const conBuscador = opciones.length > 6;
+  const textoBusqueda = busqueda.trim().toLowerCase();
+  const opcionesVisibles = textoBusqueda
+    ? opciones.filter(o => o.label.toLowerCase().includes(textoBusqueda))
+    : opciones;
 
   const textoResumen = (() => {
     if (seleccionados.length === 0) return placeholder;
@@ -91,6 +109,9 @@ export default function MultiSelectFiltro({
             >
               Todas
             </button>
+            <span className="text-[11px] text-gray-400">
+              {seleccionados.length} / {opciones.length}
+            </span>
             <button
               type="button"
               onClick={() => onChange([])}
@@ -100,11 +121,27 @@ export default function MultiSelectFiltro({
               Limpiar
             </button>
           </div>
+          {conBuscador && (
+            <div className="px-2 py-2 border-b border-gray-100">
+              <div className="relative">
+                <i className="ri-search-line absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
+                <input
+                  value={busqueda}
+                  onChange={(e) => setBusqueda(e.target.value)}
+                  placeholder="Buscar..."
+                  className="w-full pl-7 pr-2 py-1.5 text-xs border border-gray-200 rounded-md focus:outline-none focus:ring-1 focus:ring-teal-500 focus:border-teal-500"
+                />
+              </div>
+            </div>
+          )}
           <div className="max-h-60 overflow-y-auto py-1">
             {opciones.length === 0 && (
               <p className="px-3 py-2 text-xs text-gray-400">Sin opciones disponibles</p>
             )}
-            {opciones.map(opcion => {
+            {opciones.length > 0 && opcionesVisibles.length === 0 && (
+              <p className="px-3 py-2 text-xs text-gray-400">Ninguna opción coincide con la búsqueda.</p>
+            )}
+            {opcionesVisibles.map(opcion => {
               const activo = seleccionados.includes(opcion.value);
               return (
                 <button
