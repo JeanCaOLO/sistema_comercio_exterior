@@ -93,6 +93,7 @@ export default function ReporteRuta() {
   const [error, setError] = useState('');
   const [filtroModulo, setFiltroModulo] = useState<'todos' | 'dropship' | 'zf'>('todos');
   const [busqueda, setBusqueda] = useState('');
+  const [filtroRuta, setFiltroRuta] = useState<string>('todas');
   const [fechaInicio, setFechaInicio] = useState('');
   const [fechaFin, setFechaFin] = useState('');
   const [rutaExpandida, setRutaExpandida] = useState<string | null>(null);
@@ -323,8 +324,19 @@ export default function ReporteRuta() {
     };
   }, [expedientesFiltrados, fechasAsignado, fechasNotificado]);
 
+  // Rutas logísticas disponibles según los expedientes cargados
+  const rutasDisponibles = useMemo(() => {
+    const set = new Set<string>();
+    expedientesFiltrados.forEach((exp) => {
+      const ruta = (exp.tipo_po || '').trim();
+      if (ruta) set.add(ruta);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [expedientesFiltrados]);
+
   const metricasFiltradas = metricas.filter((m) => {
     if (filtroModulo !== 'todos' && m.modulo !== filtroModulo) return false;
+    if (filtroRuta !== 'todas' && m.ruta !== filtroRuta) return false;
     if (busqueda) {
       const term = busqueda.toLowerCase();
       if (!m.ruta.toLowerCase().includes(term)) return false;
@@ -570,6 +582,23 @@ export default function ReporteRuta() {
             ))}
           </div>
 
+          <div className="relative min-w-[220px]">
+            <i className="ri-route-line absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none"></i>
+            <select
+              value={filtroRuta}
+              onChange={(e) => setFiltroRuta(e.target.value)}
+              className="w-full appearance-none pl-9 pr-9 py-2 border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-teal-500 focus:border-transparent text-sm text-gray-700 cursor-pointer"
+            >
+              <option value="todas">Todas las rutas logísticas</option>
+              {rutasDisponibles.map((ruta) => (
+                <option key={ruta} value={ruta}>
+                  {ruta}
+                </option>
+              ))}
+            </select>
+            <i className="ri-arrow-down-s-line absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 text-base pointer-events-none"></i>
+          </div>
+
           <div className="relative flex-1 min-w-[200px]">
             <i className="ri-search-line absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
             <input
@@ -588,6 +617,22 @@ export default function ReporteRuta() {
               </button>
             )}
           </div>
+
+          {(filtroRuta !== 'todas' || filtroModulo !== 'todos' || busqueda !== '' || fechaInicio !== '' || fechaFin !== '') && (
+            <button
+              onClick={() => {
+                setFiltroRuta('todas');
+                setFiltroModulo('todos');
+                setBusqueda('');
+                setFechaInicio('');
+                setFechaFin('');
+              }}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-gray-300 text-sm font-medium text-gray-600 hover:bg-gray-50 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <i className="ri-refresh-line"></i>
+              Limpiar filtros
+            </button>
+          )}
         </div>
 
         <div className="mt-3 pt-3 border-t border-gray-100">

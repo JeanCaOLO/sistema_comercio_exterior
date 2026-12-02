@@ -96,6 +96,7 @@ interface FilaEstancado {
 interface FilaAtraso {
   id: string;
   po: string;
+  ruta: string;
   expId: string;
   modulo: string;
   responsable: string;
@@ -113,6 +114,7 @@ export default function ReporteAtrasos() {
   const [filtroModulo, setFiltroModulo] = useState<'todos' | 'dropship' | 'zf'>('todos');
   const [filtroNivel, setFiltroNivel] = useState<'todos' | Nivel>('todos');
   const [busqueda, setBusqueda] = useState('');
+  const [filtroRuta, setFiltroRuta] = useState<string>('todas');
   const [fechaInicio, setFechaInicio] = useState('');
   const [fechaFin, setFechaFin] = useState('');
 
@@ -171,6 +173,16 @@ export default function ReporteAtrasos() {
   const expedientesFiltrados = expedientes.filter((exp) =>
     dentroRango(exp.fecha_solicitud || exp.created_at)
   );
+
+  // Rutas logísticas disponibles según los expedientes del período
+  const rutasDisponibles = useMemo(() => {
+    const set = new Set<string>();
+    expedientesFiltrados.forEach((exp) => {
+      const ruta = (exp.tipo_po || '').trim();
+      if (ruta) set.add(ruta);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [expedientesFiltrados]);
 
   // ── Expedientes estancados (no terminales) ──
   const estancados: FilaEstancado[] = useMemo(() => {
@@ -232,6 +244,7 @@ export default function ReporteAtrasos() {
         return {
           id: exp.id,
           po: texto(exp.po_tiquetera),
+          ruta: texto(exp.tipo_po),
           expId: texto(exp.exp_id),
           modulo: texto(exp.tipo_modulo).toLowerCase(),
           responsable: texto(exp.responsable_creacion),
@@ -248,6 +261,7 @@ export default function ReporteAtrasos() {
   // ── Filtros ──
   const estancadosFiltrados = estancados.filter((f) => {
     if (filtroModulo !== 'todos' && f.modulo !== filtroModulo) return false;
+    if (filtroRuta !== 'todas' && f.ruta !== filtroRuta) return false;
     if (filtroNivel !== 'todos' && f.nivelGlobal !== filtroNivel) return false;
     if (busqueda) {
       const term = busqueda.toLowerCase().trim();
@@ -264,6 +278,7 @@ export default function ReporteAtrasos() {
 
   const entregadosFiltrados = entregadosConRetraso.filter((f) => {
     if (filtroModulo !== 'todos' && f.modulo !== filtroModulo) return false;
+    if (filtroRuta !== 'todas' && f.ruta !== filtroRuta) return false;
     if (busqueda) {
       const term = busqueda.toLowerCase().trim();
       const coincide =
@@ -287,15 +302,15 @@ export default function ReporteAtrasos() {
   const promedioRetraso = totalConRetraso > 0 ? Math.round((sumaRetraso / totalConRetraso) * 10) / 10 : 0;
 
   const exportarCSV = () => {
-    const headersEst = ['PO', 'EXP ID', 'Módulo', 'Estado', 'Responsable', 'Solicitante', 'Prioridad', 'Días en estado', 'Vencimiento', 'Días de retraso'];
+    const headersEst = ['PO', 'EXP ID', 'Ruta', 'Módulo', 'Estado', 'Responsable', 'Solicitante', 'Prioridad', 'Días en estado', 'Vencimiento', 'Días de retraso'];
     const rowsEst = estancadosFiltrados.map((f) => [
-      f.po, f.expId, f.modulo === 'dropship' ? 'Dropship' : 'ZF', f.estado,
+      f.po, f.expId, f.ruta, f.modulo === 'dropship' ? 'Dropship' : 'ZF', f.estado,
       f.responsable, f.solicitante, f.urgente ? 'URGENTE' : f.prioridad,
       f.aging, formatearFechaCorta(f.fechaRequerimiento), f.retraso
     ]);
-    const headersEnt = ['PO', 'EXP ID', 'Módulo', 'Responsable', 'Solicitante', 'Vencimiento', 'Entregado', 'Días de retraso'];
+    const headersEnt = ['PO', 'EXP ID', 'Ruta', 'Módulo', 'Responsable', 'Solicitante', 'Vencimiento', 'Entregado', 'Días de retraso'];
     const rowsEnt = entregadosFiltrados.map((f) => [
-      f.po, f.expId, f.modulo === 'dropship' ? 'Dropship' : 'ZF',
+      f.po, f.expId, f.ruta, f.modulo === 'dropship' ? 'Dropship' : 'ZF',
       f.responsable, f.solicitante,
       formatearFechaCorta(f.fechaRequerimiento),
       f.fechaLiberacion ? formatearFechaCorta(f.fechaLiberacion) : '—',
@@ -452,6 +467,23 @@ export default function ReporteAtrasos() {
             ))}
           </div>
 
+          <div className="relative min-w-[220px]">
+            <i className="ri-route-line absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none"></i>
+            <select
+              value={filtroRuta}
+              onChange={(e) => setFiltroRuta(e.target.value)}
+              className="w-full appearance-none pl-9 pr-9 py-2 border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-teal-500 focus:border-transparent text-sm text-gray-700 cursor-pointer"
+            >
+              <option value="todas">Todas las rutas logísticas</option>
+              {rutasDisponibles.map((ruta) => (
+                <option key={ruta} value={ruta}>
+                  {ruta}
+                </option>
+              ))}
+            </select>
+            <i className="ri-arrow-down-s-line absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 text-base pointer-events-none"></i>
+          </div>
+
           <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-1">
             {([
               { id: 'todos', label: 'Todos' },
@@ -505,6 +537,7 @@ export default function ReporteAtrasos() {
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Semáforo</th>
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">PO / EXP</th>
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Módulo</th>
+                <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Ruta logística</th>
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Estado</th>
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Responsable</th>
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Prioridad</th>
@@ -517,7 +550,7 @@ export default function ReporteAtrasos() {
             <tbody className="divide-y divide-gray-100">
               {estancadosFiltrados.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="px-6 py-14 text-center text-gray-400">
+                  <td colSpan={11} className="px-6 py-14 text-center text-gray-400">
                     <i className="ri-inbox-line text-4xl mb-2"></i>
                     <p className="text-sm">No hay expedientes en esta categoría</p>
                   </td>
@@ -553,6 +586,9 @@ export default function ReporteAtrasos() {
                         }`}>
                           {f.modulo === 'dropship' ? 'Dropship' : 'ZF'}
                         </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="text-sm text-gray-700 whitespace-nowrap">{f.ruta || '—'}</span>
                       </td>
                       <td className="px-4 py-3">
                         <span className="text-sm text-gray-700 whitespace-nowrap">{f.estado}</span>
@@ -605,6 +641,7 @@ export default function ReporteAtrasos() {
               <tr>
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">PO / EXP</th>
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Módulo</th>
+                <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Ruta logística</th>
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Responsable</th>
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Vencimiento</th>
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Entregado</th>
@@ -614,7 +651,7 @@ export default function ReporteAtrasos() {
             <tbody className="divide-y divide-gray-100">
               {entregadosFiltrados.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-6 py-12 text-center text-gray-400">
+                  <td colSpan={7} className="px-6 py-12 text-center text-gray-400">
                     <i className="ri-checkbox-circle-line text-4xl mb-2"></i>
                     <p className="text-sm">Sin entregas fuera de plazo 🎉</p>
                   </td>
@@ -634,6 +671,9 @@ export default function ReporteAtrasos() {
                         }`}>
                           {f.modulo === 'dropship' ? 'Dropship' : 'ZF'}
                         </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="text-sm text-gray-700 whitespace-nowrap">{f.ruta || '—'}</span>
                       </td>
                       <td className="px-4 py-3 text-sm text-gray-600 whitespace-nowrap">{f.responsable}</td>
                       <td className="px-4 py-3 text-xs text-gray-500 whitespace-nowrap">{formatearFechaCorta(f.fechaRequerimiento)}</td>
