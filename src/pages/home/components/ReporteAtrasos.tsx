@@ -291,13 +291,21 @@ export default function ReporteAtrasos() {
     return true;
   });
 
-  // ── KPIs ──
-  const totalEnProceso = estancados.length;
-  const criticos = estancados.filter((f) => f.nivelGlobal === 'rojo').length;
-  const atrasados = estancados.filter((f) => f.retraso > 0).length;
-  const entregadosTarde = entregadosConRetraso.length;
-  const sumaRetraso = estancados.reduce((s, f) => s + Math.max(0, f.retraso), 0) +
-    entregadosConRetraso.reduce((s, f) => s + f.retraso, 0);
+  // ── KPIs (reflejan los filtros aplicados) ──
+  const hayFiltros =
+    filtroModulo !== 'todos' ||
+    filtroRuta !== 'todas' ||
+    filtroNivel !== 'todos' ||
+    busqueda.trim().length > 0 ||
+    fechaInicio !== '' ||
+    fechaFin !== '';
+
+  const totalEnProceso = estancadosFiltrados.length;
+  const criticos = estancadosFiltrados.filter((f) => f.nivelGlobal === 'rojo').length;
+  const atrasados = estancadosFiltrados.filter((f) => f.retraso > 0).length;
+  const entregadosTarde = entregadosFiltrados.length;
+  const sumaRetraso = estancadosFiltrados.reduce((s, f) => s + Math.max(0, f.retraso), 0) +
+    entregadosFiltrados.reduce((s, f) => s + f.retraso, 0);
   const totalConRetraso = atrasados + entregadosTarde;
   const promedioRetraso = totalConRetraso > 0 ? Math.round((sumaRetraso / totalConRetraso) * 10) / 10 : 0;
 
@@ -430,6 +438,13 @@ export default function ReporteAtrasos() {
         </div>
       </div>
 
+      {hayFiltros && (
+        <div className="flex items-center gap-2 -mt-2 mb-6 text-xs text-teal-700">
+          <i className="ri-filter-3-line"></i>
+          <span>Los indicadores de arriba reflejan los filtros aplicados.</span>
+        </div>
+      )}
+
       {/* Filtros */}
       <div className="bg-white rounded-xl border border-gray-200 p-4 mb-6">
         <div className="relative w-full mb-3">
@@ -528,7 +543,7 @@ export default function ReporteAtrasos() {
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden mb-8">
         <div className="px-5 py-4 border-b border-gray-200 flex items-center justify-between">
           <h2 className="text-lg font-semibold text-gray-900">Expedientes en proceso</h2>
-          <span className="text-sm text-gray-500">{estancadosFiltrados.length} de {totalEnProceso}</span>
+          <span className="text-sm text-gray-500">{estancadosFiltrados.length} de {estancados.length}</span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full">
