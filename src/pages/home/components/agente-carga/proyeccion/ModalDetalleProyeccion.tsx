@@ -20,7 +20,7 @@ interface ModalDetalleProyeccionProps {
 
 const ETIQUETA_BASE: Record<EtapaProyeccion, string> = {
   produccion: 'CL variable',
-  booking: 'ETD estimado',
+  booking: 'ETD variable o inicial',
   transito: 'ETA estimado',
 };
 

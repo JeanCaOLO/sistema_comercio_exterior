@@ -206,6 +206,19 @@ export function puedeCambiarRutaLogisticaPo(
   return false;
 }
 
+// ─────────────────────────────────────────────────────────────
+// Interruptor "BL (Bill of Lading) cargado" del expediente
+// Decisión de negocio: en Gestión Dropship y Gestión ZF el BL solo lo puede
+// marcar el perfil Documentos. El Administrador conserva el control.
+// Los demás perfiles (Gestor Dropship, Gestor ZF, Expedientes, etc.) ven el
+// dato pero no pueden activarlo ni desactivarlo.
+// ─────────────────────────────────────────────────────────────
+const ROLES_CAMBIO_BL = ['administrador', 'documentos'];
+
+export function puedeCambiarBlCargado(roles: string[]): boolean {
+  return (roles || []).some((rol) => ROLES_CAMBIO_BL.includes(normalizarRol(rol)));
+}
+
 const ROLES_AGENTES_CARGA = ['administrador', 'cliente'];
 
 export function esModuloAgentesCarga(moduloId: string): boolean {

@@ -31,7 +31,7 @@ export default function TarjetasProyeccion({ proyeccion, semanas, sinFecha }: Ta
     {
       titulo: 'En booking',
       valor: formatearEntero(proyeccion.porEtapa.booking),
-      detalle: 'ETD + tránsito según origen',
+      detalle: 'ETD variable o inicial + tránsito',
       icono: 'ri-ship-line',
       barra: 'bg-emerald-500',
       valorColor: 'text-emerald-700',
@@ -74,7 +74,7 @@ export default function TarjetasProyeccion({ proyeccion, semanas, sinFecha }: Ta
           <i className="ri-error-warning-line text-amber-600 mt-0.5"></i>
           <p className="text-xs text-amber-800 leading-relaxed">
             <strong>{formatearEntero(sinFecha)} POs</strong> están en Producción, Booking o Tránsito pero les falta la
-            fecha base de su etapa (CL teórica, ETD o ETA), así que todavía no caen en ninguna semana.
+            fecha base de su etapa (CL variable/teórica, ETD o ETA), así que todavía no caen en ninguna semana.
           </p>
         </div>
       )}

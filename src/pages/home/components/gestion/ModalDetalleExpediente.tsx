@@ -18,6 +18,8 @@ interface Props {
   esAdmin: boolean;
   /** Modo consulta: oculta editar, eliminar y devolver. */
   soloLectura?: boolean;
+  /** Solo el perfil Documentos (y el Administrador) puede marcar el BL. */
+  puedeEditarBl?: boolean;
   corregir: (elemento: HTMLTextAreaElement, aplicar: (valor: string) => void) => Promise<void>;
   onClose: () => void;
   onChange: (field: string, value: any) => void;
@@ -49,6 +51,7 @@ export default function ModalDetalleExpediente({
   uploadedFiles,
   esAdmin,
   soloLectura = false,
+  puedeEditarBl = false,
   corregir,
   onClose,
   onChange,
@@ -626,8 +629,14 @@ export default function ModalDetalleExpediente({
                 <p className="text-xs text-gray-500">
                   Marcar si el BL ya fue cargado o está adjunto al expediente
                 </p>
+                {editMode && !puedeEditarBl && (
+                  <p className="text-[11px] text-amber-700 mt-1.5 flex items-center gap-1">
+                    <i className="ri-lock-line"></i>
+                    Solo el perfil Documentación puede marcar el BL.
+                  </p>
+                )}
               </div>
-              {editMode ? (
+              {editMode && puedeEditarBl ? (
                 <button
                   type="button"
                   onClick={() => onChange('bl_cargado', !expediente.bl_cargado)}

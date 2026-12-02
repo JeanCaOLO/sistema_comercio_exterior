@@ -139,7 +139,7 @@ export default function ModalCargarProyeccionExcel({
               <i className="ri-upload-cloud-2-line text-4xl text-teal-600"></i>
               <p className="mt-3 text-sm font-medium text-gray-800">Arrastra el archivo acá o selecciónalo</p>
               <p className="text-xs text-gray-500 mt-1">
-                Formato .xlsx, .xls o .csv · se leen Etapa, Puerto de Embarque, Puerto de Arribo, CL Teórica, ETD y ETA
+                Formato .xlsx, .xls o .csv · se leen Etapa, Puerto de Embarque, Puerto de Arribo, CL Variable/Teórica, ETD Variable/Inicial y ETA
               </p>
               <button
                 onClick={() => inputRef.current?.click()}
@@ -217,7 +217,8 @@ export default function ModalCargarProyeccionExcel({
                   ))}
                 </div>
                 <p className="text-[11px] text-gray-500 mt-2">
-                  Los días de tránsito se aplican sobre la CL variable (Producción) y sobre el ETD (Booking).
+                  Los días de tránsito se aplican sobre la CL variable (Producción) y sobre el ETD (Booking). En Booking manda el
+                  ETD Variable y, si viene vacío, se usa el ETD Inicial.
                 </p>
               </div>
 
@@ -239,7 +240,7 @@ export default function ModalCargarProyeccionExcel({
                 </p>
                 <p className="text-xs text-teal-800 leading-relaxed">
                   Producción = <strong>CL variable + {DIAS_PRODUCCION} días + tránsito según el origen</strong>. Booking ={' '}
-                  <strong>ETD + tránsito según el puerto de embarque</strong>. Tránsito = <strong>ETA estimado o variable</strong>.
+                  <strong>ETD variable (o ETD inicial si la variable viene vacía) + tránsito según el puerto de embarque</strong>. Tránsito = <strong>ETA estimado o variable</strong>.
                   El puerto de arribo define el país destino. Se toma una sola fecha por orden y etapa.
                 </p>
                 <p className="text-[11px] text-teal-700">

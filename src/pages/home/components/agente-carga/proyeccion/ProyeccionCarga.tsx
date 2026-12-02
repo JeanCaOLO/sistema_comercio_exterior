@@ -35,7 +35,7 @@ const COLUMNAS_REQUERIDAS = [
   'Etapa',
   'Origen / Región',
   'Fecha Carga Lista Variable',
-  'ETD Estimado',
+  'ETD Variable / ETD Inicial',
   'ETA Estimado',
 ];
 
@@ -402,7 +402,8 @@ export default function ProyeccionCarga({ usuario }: ProyeccionCargaProps) {
                   </span>
                   <div>
                     <p className="text-xs font-semibold text-gray-800">Booking</p>
-                    <p className="text-[11px] text-gray-500">ETD Estimado + días de tránsito del origen.</p>
+                    <p className="text-[11px] text-gray-500">ETD Variable + días de tránsito del origen.</p>
+                    <p className="text-[10px] text-gray-400">Si la variable viene vacía, usa el ETD Inicial.</p>
                   </div>
                 </li>
                 <li className="flex items-start gap-2">

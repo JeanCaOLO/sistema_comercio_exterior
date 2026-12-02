@@ -4,6 +4,7 @@ import { crearNotificacion, notificarComentario } from '@/lib/notificaciones';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAutocorrector } from '@/hooks/useAutocorrector';
 import { useSoloLectura } from '@/hooks/useSoloLectura';
+import { puedeCambiarBlCargado } from '@/lib/permisos';
 import AvisoSoloLectura from '@/components/feature/AvisoSoloLectura';
 import { parseDocEntries, type DocEntry } from '@/lib/documentos';
 import ModalDocumentosExpediente from '@/pages/home/components/ModalDocumentosExpediente';
@@ -54,6 +55,8 @@ export default function GestionExpedientes({
   const { perfil } = useAuth();
   const esAdmin = perfil?.roles?.includes('Administrador') ?? false;
   const soloLectura = useSoloLectura();
+  // El interruptor de BL solo lo puede cambiar el perfil Documentos (y el Administrador).
+  const puedeEditarBl = puedeCambiarBlCargado(perfil?.roles || []);
   const { corregir } = useAutocorrector();
 
   const {
@@ -375,7 +378,10 @@ export default function GestionExpedientes({
         transito_corto: selectedExpediente.transito_corto ?? false,
         ok_pais:
           tipoModulo === 'dropship' ? (selectedExpediente.ok_pais ?? false) : false,
-        bl_cargado: selectedExpediente.bl_cargado ?? false,
+        // Si el perfil no puede cambiar el BL, se conserva el valor que ya tenía.
+        bl_cargado: puedeEditarBl
+          ? selectedExpediente.bl_cargado ?? false
+          : expedienteOriginal.bl_cargado ?? false,
         packing_list_cargado: selectedExpediente.packing_list_cargado ?? false,
         aplica_tlc: selectedExpediente.aplica_tlc ?? false,
         incidente:
@@ -896,6 +902,7 @@ export default function GestionExpedientes({
         uploadedFiles={uploadedFiles}
         esAdmin={esAdmin}
         soloLectura={soloLectura}
+        puedeEditarBl={puedeEditarBl}
         corregir={corregir}
         onClose={cerrarModal}
         onChange={handleChange}

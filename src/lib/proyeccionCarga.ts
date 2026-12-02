@@ -12,7 +12,8 @@ import { inferirPaisDestino, inferirPaisPorPuerto } from './agenteCarga';
 // Reglas de proyección (una fecha por orden y etapa):
 //  · Producción  → Fecha Carga Lista Variable + 15 días + tránsito según región
 //                  (si la variable viene vacía, se usa la Teórica)
-//  · Booking     → ETD Estimado + tránsito según región del Puerto de Embarque
+//  · Booking     → ETD Variable (o ETD Inicial si la variable viene vacía)
+//                  + tránsito según región del Puerto de Embarque
 //  · En Tránsito → ETA Estimado (o ETA Variable si no hay ETA)
 // El Puerto de Embarque define la región de origen y, con eso, los días de
 // tránsito: Asia 65 · Miami 15 · Colombia 15 · Brasil 25 · Europa 30.
@@ -56,7 +57,7 @@ export const ETAPAS_PROYECCION: {
   {
     id: 'booking',
     nombre: 'Booking',
-    detalle: 'ETD + tránsito por origen',
+    detalle: 'ETD variable / inicial + tránsito',
     chip: 'bg-emerald-50 text-emerald-800 border border-emerald-100',
     texto: 'text-emerald-700',
     barra: 'bg-emerald-500',
@@ -426,7 +427,9 @@ const COLUMNAS: Record<string, string[]> = {
     'fecha carga lista teorica', 'fecha de carga lista teorica', 'carga lista teorica', 'cl teorica',
     'fecha carga lista', 'fecha cl', 'carga lista', 'cargo ready date', 'crd',
   ],
-  etdEstimado: ['etd estimado', 'etd proyectado', 'fecha etd estimado', 'etd'],
+  etdVariable: ['etd variable', 'fecha etd variable', 'etd var'],
+  etdInicial: ['etd inicial', 'fecha etd inicial', 'etd ini'],
+  etdEstimado: ['etd estimado', 'etd proyectado', 'fecha etd estimado'],
   etaEstimado: ['eta estimado', 'eta confirmado', 'fecha eta estimado', 'eta'],
   etaVariable: ['eta variable', 'fecha eta variable', 'eta var'],
   rutaLogistica: ['ruta logistica'],
@@ -588,7 +591,7 @@ function indicePuertoEmbarquePorContenido(
 /** Campos que nunca contienen el puerto de embarque. */
 const CAMPOS_EXCLUIDOS_ORIGEN = [
   'puertoArribo', 'rutaLogistica', 'proveedorServicio', 'tipoContenedor',
-  'fechaCargaLista', 'etdEstimado', 'etaEstimado', 'etaVariable',
+  'fechaCargaLista', 'etdVariable', 'etdInicial', 'etdEstimado', 'etaEstimado', 'etaVariable',
 ];
 
 function textoDeCelda(fila: unknown[], indice: number): string {
@@ -699,6 +702,22 @@ export async function parsearExcelProyeccion(archivo: File): Promise<ResultadoPr
   Object.entries(COLUMNAS).forEach(([campo, candidatos]) => {
     indices[campo] = indiceColumna(encabezados, candidatos);
   });
+
+  // ETD de Booking: se usa el ETD Variable cuando existe y, si viene vacío o
+  // no está esa columna, el ETD Inicial. "ETD Estimado" queda solo como
+  // respaldo de archivos anteriores.
+  indices.etdVariable = indiceColumna(encabezados, ['etd variable', 'fecha etd variable', 'etd var']);
+  indices.etdInicial = indiceColumnaEvitando(
+    encabezados,
+    ['etd inicial', 'fecha etd inicial', 'etd ini'],
+    indices.etdVariable >= 0 ? [indices.etdVariable] : []
+  );
+  indices.etdEstimado = indiceColumnaEvitando(
+    encabezados,
+    ['etd estimado', 'etd proyectado', 'fecha etd estimado', 'fecha etd', 'etd'],
+    [indices.etdVariable, indices.etdInicial].filter((i) => i >= 0)
+  );
+
   // La Carga Lista Variable es la fecha real de Producción; la Teórica queda
   // como respaldo cuando la variable viene vacía.
   indices.fechaCargaLista = indiceColumnaEvitando(
@@ -749,14 +768,14 @@ export async function parsearExcelProyeccion(archivo: File): Promise<ResultadoPr
   } else if (indices.fechaCargaListaVariable < 0) {
     advertencias.push('No se detectó la columna "Fecha Carga Lista Variable": en Producción se está usando la Carga Lista Teórica.');
   }
-  if (indices.etdEstimado < 0) {
-    const alternativa = indiceColumna(encabezados, ['etd inicial']);
-    indices.etdEstimado = alternativa;
-    advertencias.push(
-      alternativa >= 0
-        ? 'No se detectó "ETD Estimado": en Booking se está usando el ETD Inicial.'
-        : 'No se detectó "ETD Estimado": las POs en Booking quedarán sin fecha proyectada.'
-    );
+  if (indices.etdVariable >= 0) {
+    if (indices.etdInicial < 0 && indices.etdEstimado < 0) {
+      advertencias.push('Booking se calcula con el ETD Variable y no se detectó "ETD Inicial" como respaldo.');
+    }
+  } else if (indices.etdInicial >= 0) {
+    advertencias.push('No se detectó la columna "ETD Variable": en Booking se está usando el ETD Inicial.');
+  } else if (indices.etdEstimado < 0) {
+    advertencias.push('No se detectó "ETD Variable" ni "ETD Inicial": las POs en Booking quedarán sin fecha proyectada.');
   }
   if (indices.etaEstimado < 0) {
     const alternativa = indiceColumna(encabezados, ['eta inicial']);
@@ -794,6 +813,8 @@ export async function parsearExcelProyeccion(archivo: File): Promise<ResultadoPr
   let origenDesconocido = 0;
   let clVariable = 0;
   let clTeoricaRespaldo = 0;
+  let etdVariableUsado = 0;
+  let etdInicialRespaldo = 0;
 
   filas.forEach((fila) => {
     if (!Array.isArray(fila)) return;
@@ -829,9 +850,19 @@ export async function parsearExcelProyeccion(archivo: File): Promise<ResultadoPr
       else if (cargaListaTeorica) clTeoricaRespaldo += 1;
     }
 
+    // ETD de Booking: manda el ETD Variable; si viene vacío (o no existe la
+    // columna) se usa el ETD Inicial, y el ETD Estimado queda como respaldo.
+    const etdVariable = aFechaIso(valor(fila, 'etdVariable'));
+    const etdInicial = aFechaIso(valor(fila, 'etdInicial'));
+    const etdBase = etdVariable || etdInicial || aFechaIso(valor(fila, 'etdEstimado'));
+    if (etapaProyeccion === 'booking' && etdBase) {
+      if (etdVariable) etdVariableUsado += 1;
+      else etdInicialRespaldo += 1;
+    }
+
     const fechas = {
       cargaLista,
-      etd: aFechaIso(valor(fila, 'etdEstimado')),
+      etd: etdBase,
       eta: aFechaIso(valor(fila, 'etaEstimado')),
       etaVariable: aFechaIso(valor(fila, 'etaVariable')),
     };
@@ -884,6 +915,16 @@ export async function parsearExcelProyeccion(archivo: File): Promise<ResultadoPr
   if (clTeoricaRespaldo > 0) {
     advertencias.push(
       `${clTeoricaRespaldo} POs en Producción no tienen Fecha Carga Lista Variable cargada: se usó la Teórica como respaldo.`
+    );
+  }
+  if (etdVariableUsado > 0) {
+    advertencias.push(
+      `Booking se proyectó con el ETD Variable en ${etdVariableUsado} POs (ETD Variable + tránsito del origen).`
+    );
+  }
+  if (etdInicialRespaldo > 0) {
+    advertencias.push(
+      `${etdInicialRespaldo} POs en Booking no tienen ETD Variable cargado: se usó el ETD Inicial como respaldo.`
     );
   }
   if (origenDesconocido > 0) {
