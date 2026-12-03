@@ -4,7 +4,7 @@ import { crearNotificacion, notificarComentario } from '@/lib/notificaciones';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAutocorrector } from '@/hooks/useAutocorrector';
 import { useSoloLectura } from '@/hooks/useSoloLectura';
-import { puedeCambiarBlCargado } from '@/lib/permisos';
+import { puedeCambiarBlCargado, puedeCambiarTerrestre } from '@/lib/permisos';
 import AvisoSoloLectura from '@/components/feature/AvisoSoloLectura';
 import { parseDocEntries, type DocEntry } from '@/lib/documentos';
 import ModalDocumentosExpediente from '@/pages/home/components/ModalDocumentosExpediente';
@@ -57,6 +57,8 @@ export default function GestionExpedientes({
   const soloLectura = useSoloLectura();
   // El interruptor de BL solo lo puede cambiar el perfil Documentos (y el Administrador).
   const puedeEditarBl = puedeCambiarBlCargado(perfil?.roles || []);
+  // El check "Terrestre" solo lo puede marcar el usuario nherrera.
+  const puedeEditarTerrestre = puedeCambiarTerrestre(perfil);
   const { corregir } = useAutocorrector();
 
   const {
@@ -382,6 +384,10 @@ export default function GestionExpedientes({
         bl_cargado: puedeEditarBl
           ? selectedExpediente.bl_cargado ?? false
           : expedienteOriginal.bl_cargado ?? false,
+        // Igual que el BL: si el usuario no es nherrera, se conserva el valor guardado.
+        terrestre: puedeEditarTerrestre
+          ? selectedExpediente.terrestre ?? false
+          : expedienteOriginal.terrestre ?? false,
         packing_list_cargado: selectedExpediente.packing_list_cargado ?? false,
         aplica_tlc: selectedExpediente.aplica_tlc ?? false,
         incidente:
@@ -449,6 +455,7 @@ export default function GestionExpedientes({
         { key: 'transito_corto', label: 'Tránsito Corto' },
         { key: 'ok_pais', label: 'OK País' },
         { key: 'bl_cargado', label: 'BL Cargado' },
+        { key: 'terrestre', label: 'Terrestre' },
         { key: 'packing_list_cargado', label: 'Packing List Cargado' },
         { key: 'aplica_tlc', label: 'Aplica TLC' },
         { key: 'incidente', label: 'Incidente' },
@@ -640,10 +647,12 @@ export default function GestionExpedientes({
 
     // Caso especial: No Asignado → Asignado abre modal para completar campos
     if (draggedItem.estado_expediente === 'No Asignado' && nuevoEstado === 'Asignado') {
-      // Validar que tenga BL cargado y documentos
-      if (draggedItem.bl_cargado !== true) {
+      // Validar que tenga BL cargado y documentos.
+      // Excepción: si el ticket está marcado como Terrestre (solo lo marca nherrera),
+      // se permite asignar sin BL cargado.
+      if (draggedItem.terrestre !== true && draggedItem.bl_cargado !== true) {
         mostrarError(
-          'No se puede asignar este expediente: debe tener el BL cargado (marcado en el módulo CAA o desde edición).'
+          'No se puede asignar este expediente: debe tener el BL cargado (marcado en el módulo CAA o desde edición). Si el ticket es terrestre, márcalo como Terrestre para poder asignarlo sin BL.'
         );
         setDraggedItem(null);
         return;
@@ -903,6 +912,7 @@ export default function GestionExpedientes({
         esAdmin={esAdmin}
         soloLectura={soloLectura}
         puedeEditarBl={puedeEditarBl}
+        puedeEditarTerrestre={puedeEditarTerrestre}
         corregir={corregir}
         onClose={cerrarModal}
         onChange={handleChange}

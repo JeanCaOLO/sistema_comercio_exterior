@@ -70,21 +70,66 @@ Deno.serve(async (req: Request) => {
       const orderNumber = String(body?.order_number || '').trim();
       if (!orderNumber) return json({ ok: false, error: 'Falta el número de orden (order_number).' }, 400);
 
-      const url = `${baseUrl}/api/purchase-orders?order_number=${encodeURIComponent(orderNumber)}`;
       const cabeceras = cabecerasRaga({ Accept: 'application/json' });
       if (!cabeceras) return json({ ok: false, error: FALTA_TOKEN }, 500);
-      const resp = await fetch(url, { method: 'GET', headers: cabeceras });
-      const textoResp = await resp.text();
 
-      if (!resp.ok) {
+      const buscado = soloDigitos(orderNumber);
+
+      // Raga no responde igual en todas las instalaciones: hay POs que existen
+      // pero no aparecen con el filtro exacto (?order_number=). Antes de decir
+      // que la PO no existe se prueban otras formas de búsqueda y, como último
+      // recurso, se recorre el listado comparando por dígitos.
+      const consultas = [
+        `?order_number=${encodeURIComponent(orderNumber)}`,
+        `?search=${encodeURIComponent(orderNumber)}`,
+        `?po_number=${encodeURIComponent(orderNumber)}`,
+      ];
+
+      let ultimoError = '';
+      let ultimoStatus: number | null = null;
+
+      for (let i = 0; i < consultas.length; i += 1) {
+        const res = await pedirListadoRaga(baseUrl, consultas[i], cabeceras);
+        if (!res.ok) {
+          if (res.error) {
+            ultimoError = res.error;
+            ultimoStatus = res.status;
+          }
+          continue;
+        }
+        if (res.lista.length === 0) continue;
+
+        // El primer intento es el filtro oficial: si Raga devolvió datos, se
+        // respetan tal cual. En los respaldos se exige que la PO coincida,
+        // para no mostrar resultados que el servidor devolvió por ignorar el
+        // parámetro de búsqueda.
+        const lista = i === 0
+          ? res.lista
+          : res.lista.filter((po) => coincideNumeroPo(po, buscado));
+
+        if (lista.length > 0) {
+          return json({ ok: true, api_env: apiEnv, origen: 'filtro', data: { data: lista } });
+        }
+      }
+
+      // Último recurso: listado paginado comparando por dígitos.
+      const escaneo = await escanearListadoRaga(baseUrl, buscado, cabeceras);
+      if (escaneo.lista.length > 0) {
+        return json({ ok: true, api_env: apiEnv, origen: 'listado', data: { data: escaneo.lista } });
+      }
+
+      // Ninguna estrategia encontró la PO. Si además hubo un error real de la
+      // API (401, 500, timeout), se informa ese error y no un "no existe".
+      if (ultimoError) {
         return json({
           ok: false,
           api_env: apiEnv,
-          upstream_status: resp.status,
-          error: `Raga (${apiEnv}) respondió ${resp.status}: ${detalleUpstream(textoResp)}`,
+          upstream_status: ultimoStatus,
+          error: `Raga (${apiEnv}) respondió ${ultimoStatus || 'sin código'}: ${ultimoError}`,
         });
       }
-      return json({ ok: true, api_env: apiEnv, data: parseSeguro(textoResp) });
+
+      return json({ ok: true, api_env: apiEnv, origen: 'sin-resultados', data: { data: [] } });
     }
 
     if (action === 'update-etd-initial') {
@@ -415,6 +460,96 @@ function listaPos(payload: unknown): Record<string, any>[] {
   }
   if (Object.keys(obj).length > 0) return [obj];
   return [];
+}
+
+// ─────────────────────────────────────────────────────────────
+// BÚSQUEDA TOLERANTE DE POs
+// ─────────────────────────────────────────────────────────────
+
+const TIMEOUT_RAGA_MS = 12000;
+const PAGINA_RAGA = 200;
+const MAX_PAGINAS_ESCANEO = 10;
+
+interface RespuestaListadoRaga {
+  ok: boolean;
+  status: number | null;
+  lista: Record<string, any>[];
+  error?: string;
+}
+
+async function pedirListadoRaga(
+  baseUrl: string,
+  consulta: string,
+  cabeceras: Record<string, string>,
+): Promise<RespuestaListadoRaga> {
+  const controller = new AbortController();
+  const temporizador = setTimeout(() => controller.abort(), TIMEOUT_RAGA_MS);
+  try {
+    const resp = await fetch(`${baseUrl}/api/purchase-orders${consulta}`, {
+      method: 'GET',
+      headers: cabeceras,
+      signal: controller.signal,
+    });
+    const textoResp = await resp.text();
+    if (!resp.ok) {
+      return { ok: false, status: resp.status, lista: [], error: detalleUpstream(textoResp) };
+    }
+    return { ok: true, status: resp.status, lista: listaPos(parseSeguro(textoResp)) };
+  } catch (e) {
+    return {
+      ok: false,
+      status: null,
+      lista: [],
+      error: e instanceof Error ? e.message : 'Sin respuesta de Raga.',
+    };
+  } finally {
+    clearTimeout(temporizador);
+  }
+}
+
+// Deja solo los dígitos del número de PO: tolera prefijos, ceros o espacios.
+function soloDigitos(valor: unknown): string {
+  return texto(valor).replace(/\D+/g, '');
+}
+
+// ¿La PO corresponde al número buscado? Compara por dígitos y por sufijo.
+function coincideNumeroPo(po: Record<string, any>, buscado: string): boolean {
+  if (!buscado) return false;
+  const candidatos = [po.order_number, po.po_number, po.numero_orden, po.nro_orden, po.id]
+    .map((v) => soloDigitos(v))
+    .filter(Boolean);
+  return candidatos.some((c) => c === buscado || c.endsWith(buscado));
+}
+
+// Recorre el listado paginado buscando la PO por dígitos.
+async function escanearListadoRaga(
+  baseUrl: string,
+  buscado: string,
+  cabeceras: Record<string, string>,
+): Promise<{ lista: Record<string, any>[]; error?: string }> {
+  if (!buscado) return { lista: [] };
+
+  const encontrados: Record<string, any>[] = [];
+
+  for (let pagina = 1; pagina <= MAX_PAGINAS_ESCANEO; pagina += 1) {
+    const res = await pedirListadoRaga(
+      baseUrl,
+      `?per_page=${PAGINA_RAGA}&page=${pagina}`,
+      cabeceras,
+    );
+    if (!res.ok) return { lista: encontrados, error: res.error };
+    if (res.lista.length === 0) break;
+
+    for (const po of res.lista) {
+      if (coincideNumeroPo(po, buscado)) encontrados.push(po);
+    }
+    // Con más de una coincidencia ya hay material para que el usuario elija.
+    if (encontrados.length > 1) break;
+    // Página incompleta = última página del listado.
+    if (res.lista.length < PAGINA_RAGA) break;
+  }
+
+  return { lista: encontrados };
 }
 
 async function leerPo(

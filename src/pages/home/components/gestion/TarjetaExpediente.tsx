@@ -64,6 +64,14 @@ function TarjetaExpediente({
               TC
             </span>
           )}
+          {expediente.terrestre && (
+            <span
+              className="text-xs font-bold px-2 py-1 rounded-full bg-sky-100 text-sky-700 border border-sky-200 whitespace-nowrap"
+              title="Ticket terrestre: puede asignarse sin BL"
+            >
+              Terrestre
+            </span>
+          )}
           {expediente.ok_pais && (
             <span className="text-xs font-bold px-2 py-1 rounded-full bg-green-100 text-green-700 border border-green-200">
               ✓ OK País

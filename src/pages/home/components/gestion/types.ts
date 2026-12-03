@@ -36,6 +36,9 @@ export interface Expediente {
   transito_corto?: boolean;
   ok_pais?: boolean;
   bl_cargado?: boolean;
+  /** Ticket terrestre (solo Dropship). Lo marca únicamente nherrera y permite
+   *  asignar el ticket sin BL cargado. */
+  terrestre?: boolean;
   numero_bl?: string | null;
   numero_contenedor?: string | null;
   packing_list_cargado?: boolean;
@@ -85,4 +88,4 @@ export const LIMITE_TARJETAS_POR_COLUMNA = 10;
 // puede ser un campo grande (array de URLs) y se carga bajo demanda al abrir el
 // detalle, los documentos o al validar la asignación.
 export const COLUMNAS_EXPEDIENTE =
-  'id, po_tiquetera, tipo_po, solicitante, cargador_documentos, fecha_solicitud, prioridad, prioridad_urgente, motivo_urgencia, dificultad, tiempo_minutos, dias_entrega, fecha_requerimiento, exp_id, lineas_oc, fecha_creacion_expediente, estado_expediente, motivo_revision, responsable_creacion, instrucciones_adicionales, created_at, fecha_apertura, fecha_liberacion, tiempo_real_minutos, dias_entrega_real, transito_corto, ok_pais, bl_cargado, numero_bl, numero_contenedor, packing_list_cargado, etd, eta_real, recibo_delzof_fecha, recibo_delzof_numero, aplica_tlc, tipo_modulo, incidente, comentario_incidente, finiquito, mcg, fecha_notificado, fecha_ok_pais, fecha_visto_listo, updated_at';
+  'id, po_tiquetera, tipo_po, solicitante, cargador_documentos, fecha_solicitud, prioridad, prioridad_urgente, motivo_urgencia, dificultad, tiempo_minutos, dias_entrega, fecha_requerimiento, exp_id, lineas_oc, fecha_creacion_expediente, estado_expediente, motivo_revision, responsable_creacion, instrucciones_adicionales, created_at, fecha_apertura, fecha_liberacion, tiempo_real_minutos, dias_entrega_real, transito_corto, ok_pais, bl_cargado, terrestre, numero_bl, numero_contenedor, packing_list_cargado, etd, eta_real, recibo_delzof_fecha, recibo_delzof_numero, aplica_tlc, tipo_modulo, incidente, comentario_incidente, finiquito, mcg, fecha_notificado, fecha_ok_pais, fecha_visto_listo, updated_at';

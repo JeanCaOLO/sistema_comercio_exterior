@@ -20,6 +20,8 @@ interface Props {
   soloLectura?: boolean;
   /** Solo el perfil Documentos (y el Administrador) puede marcar el BL. */
   puedeEditarBl?: boolean;
+  /** Solo el usuario nherrera puede marcar el ticket como Terrestre. */
+  puedeEditarTerrestre?: boolean;
   corregir: (elemento: HTMLTextAreaElement, aplicar: (valor: string) => void) => Promise<void>;
   onClose: () => void;
   onChange: (field: string, value: any) => void;
@@ -52,6 +54,7 @@ export default function ModalDetalleExpediente({
   esAdmin,
   soloLectura = false,
   puedeEditarBl = false,
+  puedeEditarTerrestre = false,
   corregir,
   onClose,
   onChange,
@@ -377,6 +380,57 @@ export default function ModalDetalleExpediente({
                   <p className="text-gray-900 bg-gray-50 px-4 py-2 rounded-lg border border-gray-200">
                     {expediente.etd ? formatearFecha(expediente.etd) : 'No especificado'}
                   </p>
+                )}
+              </div>
+            )}
+
+            {/* Check "Terrestre" — solo Dropship, solo lo marca nherrera */}
+            {esDropship && (
+              <div
+                className={`md:col-span-2 flex items-center gap-4 rounded-lg p-4 border ${
+                  expediente.terrestre
+                    ? 'bg-sky-50 border-sky-200'
+                    : 'bg-gray-50 border-gray-200'
+                }`}
+              >
+                <div className="flex-1">
+                  <label className="block text-sm font-semibold text-gray-800 mb-1">
+                    Terrestre
+                  </label>
+                  <p className="text-xs text-gray-500">
+                    Ticket que viaja por vía terrestre y no requiere BL para asignarse.
+                  </p>
+                  {editMode && !puedeEditarTerrestre && (
+                    <p className="text-[11px] text-amber-700 mt-1.5 flex items-center gap-1">
+                      <i className="ri-lock-line"></i>
+                      Solo el usuario nherrera puede marcar este check.
+                    </p>
+                  )}
+                </div>
+                {editMode && puedeEditarTerrestre ? (
+                  <button
+                    type="button"
+                    onClick={() => onChange('terrestre', !expediente.terrestre)}
+                    className={`relative inline-flex h-7 w-14 items-center rounded-full transition-colors cursor-pointer flex-shrink-0 ${
+                      expediente.terrestre ? 'bg-sky-600' : 'bg-gray-300'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform ${
+                        expediente.terrestre ? 'translate-x-8' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                ) : (
+                  <span
+                    className={`text-sm font-medium px-3 py-1 rounded-full ${
+                      expediente.terrestre
+                        ? 'bg-sky-100 text-sky-700'
+                        : 'bg-gray-100 text-gray-500'
+                    }`}
+                  >
+                    {expediente.terrestre ? 'Terrestre' : 'No'}
+                  </span>
                 )}
               </div>
             )}

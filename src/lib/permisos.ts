@@ -219,6 +219,25 @@ export function puedeCambiarBlCargado(roles: string[]): boolean {
   return (roles || []).some((rol) => ROLES_CAMBIO_BL.includes(normalizarRol(rol)));
 }
 
+// ─────────────────────────────────────────────────────────────
+// Interruptor "Terrestre" del expediente Dropship
+// Decisión de negocio: solo lo puede marcar el usuario nherrera.
+// Nadie más lo ve editable (el resto de usuarios solo ve el dato).
+// ─────────────────────────────────────────────────────────────
+const USUARIOS_TERRESTRE = {
+  emails: ['nherrera@ologistics.com'],
+  prefijos: ['nherrera'],
+};
+
+export function puedeCambiarTerrestre(identidad?: IdentidadUsuario | null): boolean {
+  if (!identidad) return false;
+  const email = (identidad.email || '').trim().toLowerCase();
+  if (!email) return false;
+  if (USUARIOS_TERRESTRE.emails.includes(email)) return true;
+  const usuario = email.split('@')[0];
+  return USUARIOS_TERRESTRE.prefijos.includes(usuario);
+}
+
 const ROLES_AGENTES_CARGA = ['administrador', 'cliente'];
 
 export function esModuloAgentesCarga(moduloId: string): boolean {

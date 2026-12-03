@@ -208,7 +208,10 @@ export default function SolicitarCambioEtd({ usuarioId, usuarioNombre, puedeEleg
     }
     const lista = normalizarListaPos(res.data);
     if (lista.length === 0) {
-      setErrorBusqueda(`No se encontró la PO "${numero}" en Raga.`);
+      setErrorBusqueda(
+        `No se encontró la PO "${numero}" en Raga (${RAGA_ENV_LABEL[entornoActivo]}). ` +
+          'Verificá el número exacto o probá cambiando el entorno de Raga.',
+      );
       return;
     }
     setListaPos(lista);
