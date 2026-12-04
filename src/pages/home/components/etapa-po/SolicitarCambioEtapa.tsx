@@ -114,7 +114,12 @@ export default function SolicitarCambioEtapa({
     setErrorDiagnostico('');
     setMostrarDiagnostico(false);
 
-    const res = await buscarPurchaseOrder(numero, entornoActivo);
+    const res = await buscarPurchaseOrder(numero, entornoActivo, {
+      modulo: 'etapa',
+      origen: 'solicitar',
+      orderNumber: numero,
+      apiEnv: entornoActivo,
+    });
     setBuscando(false);
     if (!res.ok) {
       setErrorBusqueda(res.error || 'No se pudo consultar la PO en Raga.');
@@ -138,7 +143,12 @@ export default function SolicitarCambioEtapa({
     if (camposEtapaRaga || !orderNumber) return;
     setCargandoDiagnostico(true);
     setErrorDiagnostico('');
-    const res = await diagnosticarEtapaRaga(orderNumber, entornoActivo);
+    const res = await diagnosticarEtapaRaga(orderNumber, entornoActivo, {
+      modulo: 'etapa',
+      origen: 'diagnostico',
+      orderNumber,
+      apiEnv: entornoActivo,
+    });
     setCargandoDiagnostico(false);
     if (!res.ok || !res.data) {
       setErrorDiagnostico(res.error || 'No se pudieron leer los campos de etapa.');

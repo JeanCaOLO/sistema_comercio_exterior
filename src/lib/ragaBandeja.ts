@@ -1,4 +1,6 @@
 import { supabase } from './supabase';
+import { registrarTrazaRaga } from './ragaLogs';
+import type { PasoTrazaRaga } from './ragaApi';
 
 // ============================================================
 // SINCRONIZACIÓN DE LA BANDEJA CON RAGA
@@ -34,6 +36,8 @@ export interface ResumenSincronizacionBandeja {
   continuar?: boolean;
   detalle?: DetalleFilaBandeja[];
   error?: string;
+  // Cada consulta HTTP hecha a Raga en este lote (se guarda en el historial).
+  traza?: PasoTrazaRaga[];
 }
 
 export interface ResumenBarridoBandeja {
@@ -91,6 +95,12 @@ export async function ejecutarSincronizacionBandeja(opts?: {
   limite?: number;
   documentoIds?: string[];
 }): Promise<ResumenSincronizacionBandeja> {
+  const contextoLog = {
+    modulo: 'sync-bandeja',
+    origen: opts?.force ? 'manual' : 'automatico',
+    accion: 'sync-bandeja-consulta',
+    apiEnv: 'production',
+  };
   try {
     const { data, error } = await supabase.functions.invoke('sincronizar-raga-bandeja', {
       body: {
@@ -100,12 +110,29 @@ export async function ejecutarSincronizacionBandeja(opts?: {
       },
     });
 
-    if (error) return { ok: false, error: await mensajeDeErrorFuncion(error) };
-    if (!data) return { ok: false, error: 'La sincronización devolvió una respuesta vacía.' };
-    if (data.ok === false) return { ok: false, error: data.error || 'La sincronización devolvió un error.' };
-    return data as ResumenSincronizacionBandeja;
+    if (error) {
+      const mensaje = await mensajeDeErrorFuncion(error);
+      await registrarTrazaRaga([], { ...contextoLog, errorMensaje: mensaje });
+      return { ok: false, error: mensaje };
+    }
+    if (!data) {
+      const mensaje = 'La sincronización devolvió una respuesta vacía.';
+      await registrarTrazaRaga([], { ...contextoLog, errorMensaje: mensaje });
+      return { ok: false, error: mensaje };
+    }
+
+    const res = data as ResumenSincronizacionBandeja;
+    await registrarTrazaRaga(res.traza, {
+      ...contextoLog,
+      apiEnv: res.api_env === 'qa' ? 'qa' : 'production',
+      errorMensaje: res.ok === false ? (res.error || 'La sincronización devolvió un error.') : null,
+    });
+
+    if (res.ok === false) return { ok: false, error: res.error || 'La sincronización devolvió un error.' };
+    return res;
   } catch (err) {
     const mensaje = err instanceof Error ? err.message : 'Error inesperado al sincronizar la bandeja.';
+    await registrarTrazaRaga([], { ...contextoLog, errorMensaje: mensaje });
     return { ok: false, error: mensaje };
   }
 }

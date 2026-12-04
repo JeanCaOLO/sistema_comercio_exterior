@@ -484,7 +484,14 @@ export async function aprobarSolicitudEtapa(params: {
   const entornoRaga: RagaEnv = solicitud.api_env === 'production' ? 'production' : 'qa';
 
   // 2) Revalidar la PO y su etapa vigente.
-  const consulta = await buscarPurchaseOrder(solicitud.order_number, entornoRaga);
+  const consulta = await buscarPurchaseOrder(solicitud.order_number, entornoRaga, {
+    usuarioId: aprobadorId,
+    usuarioNombre: aprobadorNombre,
+    modulo: 'etapa',
+    origen: 'aprobaciones',
+    orderNumber: solicitud.order_number,
+    solicitudId: solicitud.id,
+  });
   if (!consulta.ok) {
     return { ok: false, error: consulta.error || 'No se pudo consultar la PO en Raga para revalidar la etapa.' };
   }
@@ -515,6 +522,14 @@ export async function aprobarSolicitudEtapa(params: {
       statusName: solicitud.etapa_nueva_nombre,
       apiEnv: entornoRaga,
       requestId: solicitud.id,
+    }, {
+      usuarioId: aprobadorId,
+      usuarioNombre: aprobadorNombre,
+      modulo: 'etapa',
+      origen: 'aprobaciones',
+      orderNumber: solicitud.order_number,
+      solicitudId: solicitud.id,
+      apiEnv: entornoRaga,
     });
 
     // El backend solo responde ok cuando releyó la PO y la etapa cambió de

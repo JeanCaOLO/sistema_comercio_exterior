@@ -1,4 +1,6 @@
 import { supabase } from './supabase';
+import { registrarTrazaRaga } from './ragaLogs';
+import type { PasoTrazaRaga } from './ragaApi';
 
 // ============================================================
 // SINCRONIZACIÓN CON RAGA (DROPSHIP Y ZF)
@@ -36,6 +38,8 @@ export interface ResumenSincronizacionRaga {
   avisos_enviados?: number;
   detalle?: DetalleTicketSincronizado[];
   error?: string;
+  // Cada consulta HTTP hecha a Raga en este lote (se guarda en el historial).
+  traza?: PasoTrazaRaga[];
 }
 
 // Resultado de un barrido completo (varios lotes encadenados).
@@ -112,6 +116,12 @@ export async function ejecutarSincronizacionRaga(opts?: {
   simular?: boolean;
 }): Promise<ResumenSincronizacionRaga> {
   try {
+    const contextoLog = {
+      modulo: 'sync-dropship',
+      origen: opts?.force ? 'manual' : 'automatico',
+      accion: 'sync-dropship-consulta',
+      apiEnv: 'production',
+    };
     const { data, error } = await supabase.functions.invoke('sincronizar-raga-dropship', {
       body: {
         force: opts?.force === true,
@@ -121,17 +131,35 @@ export async function ejecutarSincronizacionRaga(opts?: {
     });
 
     if (error) {
-      return { ok: false, error: await mensajeDeErrorFuncion(error) };
+      const mensaje = await mensajeDeErrorFuncion(error);
+      await registrarTrazaRaga([], { ...contextoLog, errorMensaje: mensaje });
+      return { ok: false, error: mensaje };
     }
     if (!data) {
-      return { ok: false, error: 'La sincronización devolvió una respuesta vacía.' };
+      const mensaje = 'La sincronización devolvió una respuesta vacía.';
+      await registrarTrazaRaga([], { ...contextoLog, errorMensaje: mensaje });
+      return { ok: false, error: mensaje };
     }
-    if (data.ok === false) {
-      return { ok: false, error: data.error || 'La sincronización devolvió un error.' };
+
+    const res = data as ResumenSincronizacionRaga;
+    await registrarTrazaRaga(res.traza, {
+      ...contextoLog,
+      errorMensaje: res.ok === false ? (res.error || 'La sincronización devolvió un error.') : null,
+    });
+
+    if (res.ok === false) {
+      return { ok: false, error: res.error || 'La sincronización devolvió un error.' };
     }
-    return data as ResumenSincronizacionRaga;
+    return res;
   } catch (err) {
     const mensaje = err instanceof Error ? err.message : 'Error inesperado al sincronizar con Raga.';
+    await registrarTrazaRaga([], {
+      modulo: 'sync-dropship',
+      origen: opts?.force ? 'manual' : 'automatico',
+      accion: 'sync-dropship-consulta',
+      apiEnv: 'production',
+      errorMensaje: mensaje,
+    });
     return { ok: false, error: mensaje };
   }
 }

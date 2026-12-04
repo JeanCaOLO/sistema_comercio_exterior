@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { registrarTrazaRaga, type ContextoLogRaga } from './ragaLogs';
 
 // ============================================================
 // CLIENTE DE LA API DE RAGA (OLO Adapter)
@@ -10,10 +11,33 @@ import { supabase } from './supabase';
 
 export type RagaEnv = 'qa' | 'production';
 
+// Detalle de una llamada HTTP real realizada a Raga desde la Edge Function.
+export interface PasoTrazaRaga {
+  etiqueta: string;
+  metodo: string;
+  url: string;
+  parametros: Record<string, string> | null;
+  cabeceras: Record<string, string> | null;
+  cuerpo: unknown;
+  status: number | null;
+  respuesta: string;
+  duracion_ms: number;
+  // PO de esta llamada puntual (la usan los procesos que consultan varias POs).
+  order_number?: string | null;
+}
+
 export interface RagaResult<T> {
   ok: boolean;
   data?: T;
   error?: string;
+  // Cómo se hizo la llamada y qué respondió la API. Se guarda en el log.
+  traza?: PasoTrazaRaga[];
+  accion?: string;
+}
+
+function normalizarTraza(valor: unknown): PasoTrazaRaga[] {
+  if (!Array.isArray(valor)) return [];
+  return valor.filter((paso): paso is PasoTrazaRaga => Boolean(paso) && typeof paso === 'object');
 }
 
 export const RAGA_ENV_LABEL: Record<RagaEnv, string> = {
@@ -23,7 +47,7 @@ export const RAGA_ENV_LABEL: Record<RagaEnv, string> = {
 
 // Extrae el mensaje real que devolvió la función, incluso cuando responde con
 // un código HTTP de error (supabase-js lo entrega dentro de error.context).
-async function extraerMensajeErrorFuncion(error: unknown): Promise<string> {
+async function extraerErrorFuncion(error: unknown): Promise<{ mensaje: string; traza: PasoTrazaRaga[] }> {
   const contexto = (error as { context?: unknown } | null)?.context;
   if (contexto && typeof contexto === 'object' && typeof (contexto as Response).text === 'function') {
     try {
@@ -39,11 +63,11 @@ async function extraerMensajeErrorFuncion(error: unknown): Promise<string> {
             || cuerpo?.meta?.detail
             || '',
           ).trim();
-          if (mensaje) return mensaje;
+          if (mensaje) return { mensaje, traza: normalizarTraza(cuerpo?.traza) };
         } catch (_e) {
-          return limpio.slice(0, 400);
+          return { mensaje: limpio.slice(0, 400), traza: [] };
         }
-        return limpio.slice(0, 400);
+        return { mensaje: limpio.slice(0, 400), traza: [] };
       }
     } catch (_e) {
       // Sin cuerpo legible: se usa el mensaje genérico de abajo.
@@ -51,42 +75,80 @@ async function extraerMensajeErrorFuncion(error: unknown): Promise<string> {
   }
 
   const mensaje = error instanceof Error ? error.message : '';
-  if (mensaje && !/non-2xx status code/i.test(mensaje)) return mensaje;
-  return 'El servicio de Raga no respondió correctamente. Volvé a intentar en unos segundos.';
+  if (mensaje && !/non-2xx status code/i.test(mensaje)) return { mensaje, traza: [] };
+  return {
+    mensaje: 'El servicio de Raga no respondió correctamente. Volvé a intentar en unos segundos.',
+    traza: [],
+  };
 }
 
-async function invocarRaga<T>(body: Record<string, unknown>): Promise<RagaResult<T>> {
+async function invocarRaga<T>(
+  body: Record<string, unknown>,
+  contexto?: Partial<ContextoLogRaga>
+): Promise<RagaResult<T>> {
+  const accion = String(body.action || '');
+  let resultado: RagaResult<T>;
   try {
     const { data, error } = await supabase.functions.invoke('raga-olo', { body });
     if (error) {
-      return { ok: false, error: await extraerMensajeErrorFuncion(error) };
+      const detalle = await extraerErrorFuncion(error);
+      resultado = { ok: false, error: detalle.mensaje, traza: detalle.traza, accion };
+    } else if (!data) {
+      resultado = { ok: false, error: 'El servicio de Raga devolvió una respuesta vacía.', traza: [], accion };
+    } else {
+      const traza = normalizarTraza(data.traza);
+      resultado = data.ok === false
+        ? { ok: false, error: data.error || 'Raga devolvió un error.', traza, accion }
+        : { ok: true, data: data.data as T, traza, accion };
     }
-    if (!data) {
-      return { ok: false, error: 'El servicio de Raga devolvió una respuesta vacía.' };
-    }
-    if (data.ok === false) {
-      return { ok: false, error: data.error || 'Raga devolvió un error.' };
-    }
-    return { ok: true, data: data.data as T };
   } catch (err) {
     const mensaje = err instanceof Error ? err.message : 'Error inesperado al contactar Raga.';
-    return { ok: false, error: mensaje };
+    resultado = { ok: false, error: mensaje, traza: [], accion };
   }
+
+  // Cada llamada a Raga queda en el historial, con la petición y la respuesta.
+  const orderNumber = contexto?.orderNumber
+    || (body.order_number !== undefined && body.order_number !== null ? String(body.order_number) : null);
+
+  await registrarTrazaRaga(resultado.traza, {
+    usuarioId: contexto?.usuarioId ?? null,
+    usuarioEmail: contexto?.usuarioEmail ?? null,
+    usuarioNombre: contexto?.usuarioNombre ?? null,
+    modulo: contexto?.modulo || 'raga',
+    origen: contexto?.origen,
+    accion: resultado.accion || accion,
+    apiEnv: contexto?.apiEnv || (body.api_env ? String(body.api_env) : null),
+    orderNumber,
+    solicitudId: contexto?.solicitudId ?? null,
+    errorMensaje: resultado.ok ? null : (resultado.error || null),
+  });
+
+  return resultado;
 }
 
 // Consulta una orden de compra por número en Raga.
-export function buscarPurchaseOrder(orderNumber: string, apiEnv: RagaEnv = 'production') {
-  return invocarRaga<unknown>({ action: 'get-purchase-order', order_number: orderNumber, api_env: apiEnv });
+export function buscarPurchaseOrder(
+  orderNumber: string,
+  apiEnv: RagaEnv = 'production',
+  contexto?: Partial<ContextoLogRaga>
+) {
+  return invocarRaga<unknown>(
+    { action: 'get-purchase-order', order_number: orderNumber, api_env: apiEnv },
+    contexto
+  );
 }
 
 // Actualiza el ETD Inicial de una PO en Raga. SOLO debe ejecutarse tras una aprobación autorizada.
-export function actualizarEtdInicialRaga(params: {
-  orderNumber: string;
-  tradingCompany: string;
-  dateEtdInitial: string;
-  apiEnv?: RagaEnv;
-  requestId?: string;
-}) {
+export function actualizarEtdInicialRaga(
+  params: {
+    orderNumber: string;
+    tradingCompany: string;
+    dateEtdInitial: string;
+    apiEnv?: RagaEnv;
+    requestId?: string;
+  },
+  contexto?: Partial<ContextoLogRaga>
+) {
   return invocarRaga<unknown>({
     action: 'update-etd-initial',
     order_number: params.orderNumber,
@@ -94,23 +156,26 @@ export function actualizarEtdInicialRaga(params: {
     date_etd_initial: params.dateEtdInitial,
     api_env: params.apiEnv || 'production',
     request_id: params.requestId || null,
-  });
+  }, contexto);
 }
 
 // Cambia la etapa (estado de kanban) de una PO en Raga.
 // SOLO debe ejecutarse tras una aprobación autorizada.
 // La función del backend RELEE la PO después de escribir y solo devuelve ok
 // cuando la etapa cambió de verdad (Raga puede responder 200 sin aplicar nada).
-export function actualizarEtapaRaga(params: {
-  orderNumber: string;
-  tradingCompany: string;
-  fieldKey: string;
-  statusValue: string;
-  statusId?: string | null;
-  statusName?: string | null;
-  apiEnv?: RagaEnv;
-  requestId?: string;
-}) {
+export function actualizarEtapaRaga(
+  params: {
+    orderNumber: string;
+    tradingCompany: string;
+    fieldKey: string;
+    statusValue: string;
+    statusId?: string | null;
+    statusName?: string | null;
+    apiEnv?: RagaEnv;
+    requestId?: string;
+  },
+  contexto?: Partial<ContextoLogRaga>
+) {
   return invocarRaga<unknown>({
     action: 'update-kanban-status',
     order_number: params.orderNumber,
@@ -121,7 +186,7 @@ export function actualizarEtapaRaga(params: {
     status_name: params.statusName || null,
     api_env: params.apiEnv || 'production',
     request_id: params.requestId || null,
-  });
+  }, contexto);
 }
 
 // Diagnóstico de solo lectura: devuelve los campos de etapa que expone Raga
@@ -131,12 +196,16 @@ export interface DiagnosticoEtapaRaga {
   claves_orden: string[];
 }
 
-export function diagnosticarEtapaRaga(orderNumber: string, apiEnv: RagaEnv = 'production') {
+export function diagnosticarEtapaRaga(
+  orderNumber: string,
+  apiEnv: RagaEnv = 'production',
+  contexto?: Partial<ContextoLogRaga>
+) {
   return invocarRaga<DiagnosticoEtapaRaga>({
     action: 'diagnose-kanban',
     order_number: orderNumber,
     api_env: apiEnv,
-  });
+  }, contexto);
 }
 
 // --- Utilidades de normalización (la forma exacta del JSON puede variar) ---
@@ -164,7 +233,7 @@ export async function actualizarCamposCompraRaga(params: {
   etiquetas?: Record<string, string>;
   apiEnv?: RagaEnv;
   requestId?: string;
-}): Promise<ResultadoActualizacionCampos> {
+}, contexto?: Partial<ContextoLogRaga>): Promise<ResultadoActualizacionCampos> {
   const entradas = Object.entries(params.fields).filter(([clave, valor]) => {
     if (!clave) return false;
     if (typeof valor === 'boolean') return true;
@@ -186,6 +255,11 @@ export async function actualizarCamposCompraRaga(params: {
       fields: unaSola,
       api_env: params.apiEnv || 'production',
       request_id: params.requestId || null,
+    }, {
+      ...contexto,
+      orderNumber: contexto?.orderNumber || params.orderNumber,
+      solicitudId: contexto?.solicitudId ?? params.requestId ?? null,
+      apiEnv: contexto?.apiEnv || params.apiEnv || 'production',
     });
 
     if (!res.ok) {

@@ -27,6 +27,19 @@ const TIMEOUT_MS = 20000;
 const CANDIDATOS_BL = ['bill_of_lading', 'mbl_number', 'hbl_number'];
 const CANDIDATOS_CONTENEDOR = ['container_number', 'container'];
 
+interface PasoTraza {
+  etiqueta: string;
+  metodo: string;
+  url: string;
+  parametros: Record<string, string> | null;
+  cabeceras: Record<string, string> | null;
+  cuerpo: unknown;
+  status: number | null;
+  respuesta: string;
+  duracion_ms: number;
+  order_number?: string | null;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return json({ ok: true }, 200);
 
@@ -107,7 +120,8 @@ Deno.serve(async (req: Request) => {
       ? (env.get('RAGA_API_BASE_URL_PROD') || DEFAULT_PROD_URL)
       : (env.get('RAGA_API_BASE_URL_QA') || DEFAULT_QA_URL);
 
-    const consulta = await consultarPo(baseUrl, orderNumber);
+    const traza: PasoTraza[] = [];
+    const consulta = await consultarPo(baseUrl, orderNumber, traza);
     if (!consulta.ok || !consulta.po) {
       const error = consulta.ok
         ? `Raga no devolvió datos de la PO ${orderNumber}.`
@@ -130,7 +144,7 @@ Deno.serve(async (req: Request) => {
         email,
         expedientesActualizados: 0,
       });
-      return json({ ok: false, error }, 200);
+      return json({ ok: false, error, traza }, 200);
     }
 
     const po = consulta.po;
@@ -143,7 +157,7 @@ Deno.serve(async (req: Request) => {
         status: 'ERROR', apiEnv, error, aplicados: [], userId, nombreUsuario, email,
         expedientesActualizados: 0,
       });
-      return json({ ok: false, error }, 200);
+      return json({ ok: false, error, traza }, 200);
     }
 
     const claveBl = claveEscritura(po, CANDIDATOS_BL, 'bill_of_lading');
@@ -165,6 +179,7 @@ Deno.serve(async (req: Request) => {
         error: 'Los datos ingresados ya son los que tiene Raga. No hay nada para actualizar.',
         anterior_bl: anteriorBl,
         anterior_contenedor: anteriorContenedor,
+        traza,
       }, 200);
     }
 
@@ -172,7 +187,7 @@ Deno.serve(async (req: Request) => {
     const errores: string[] = [];
 
     for (const cambio of cambios) {
-      const res = await actualizarCampo(baseUrl, orderNumber, compania, cambio.clave, cambio.valor);
+      const res = await actualizarCampo(baseUrl, orderNumber, compania, cambio.clave, cambio.valor, traza);
       if (res.ok) aplicados.push(cambio.campo);
       else errores.push(`${cambio.campo}: ${res.error}`);
     }
@@ -222,6 +237,7 @@ Deno.serve(async (req: Request) => {
         anterior_bl: anteriorBl,
         anterior_contenedor: anteriorContenedor,
         event_id: eventId,
+        traza,
       }, 200);
     }
 
@@ -238,6 +254,7 @@ Deno.serve(async (req: Request) => {
       expedientes_actualizados: expedientesActualizados,
       trading_company: compania,
       api_env: apiEnv,
+      traza,
     }, 200);
   } catch (err) {
     const mensaje = err instanceof Error ? err.message : 'Error inesperado al actualizar el BL y el contenedor.';
@@ -262,15 +279,29 @@ function cabecerasRaga(extra: Record<string, string> = {}): Record<string, strin
 async function consultarPo(
   baseUrl: string,
   orderNumber: string,
+  traza: PasoTraza[],
 ): Promise<{ ok: boolean; po?: Record<string, any>; error?: string }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const inicio = Date.now();
   try {
     const url = `${baseUrl}/api/purchase-orders?order_number=${encodeURIComponent(orderNumber)}`;
     const cabeceras = cabecerasRaga({ Accept: 'application/json' });
     if (!cabeceras) return { ok: false, error: FALTA_TOKEN };
     const resp = await fetch(url, { method: 'GET', headers: cabeceras, signal: controller.signal });
     const cuerpo = await resp.text();
+    agregarPaso(traza, {
+      etiqueta: 'GET /api/purchase-orders · consulta de PO',
+      metodo: 'GET',
+      url,
+      parametros: { order_number: orderNumber },
+      cabeceras,
+      cuerpo: null,
+      status: resp.status,
+      respuesta: cuerpo,
+      duracion_ms: Date.now() - inicio,
+      order_number: orderNumber,
+    });
     if (!resp.ok) return { ok: false, error: `Raga respondió ${resp.status}: ${detalleUpstream(cuerpo)}` };
 
     let payload: unknown = null;
@@ -290,10 +321,38 @@ async function consultarPo(
     return { ok: true, po: coincidencia || lista[0] };
   } catch (error) {
     const abortado = error instanceof Error && error.name === 'AbortError';
+    agregarPaso(traza, {
+      etiqueta: 'GET /api/purchase-orders · consulta de PO',
+      metodo: 'GET',
+      url: `${baseUrl}/api/purchase-orders?order_number=${encodeURIComponent(orderNumber)}`,
+      parametros: { order_number: orderNumber },
+      cabeceras: { Accept: 'application/json', Authorization: 'Bearer ••••••••' },
+      cuerpo: null,
+      status: null,
+      respuesta: abortado ? 'Raga no respondió a tiempo.' : 'No se pudo contactar Raga.',
+      duracion_ms: Date.now() - inicio,
+      order_number: orderNumber,
+    });
     return { ok: false, error: abortado ? 'Raga no respondió a tiempo.' : 'No se pudo consultar Raga.' };
   } finally {
     clearTimeout(timer);
   }
+}
+
+// Cabeceras con las credenciales ocultas antes de guardarlas en el log.
+function ocultarCredenciales(
+  cabeceras: Record<string, string> | null,
+): Record<string, string> | null {
+  if (!cabeceras) return null;
+  const copia: Record<string, string> = {};
+  Object.entries(cabeceras).forEach(([clave, valor]) => {
+    copia[clave] = /authorization|token|apikey|api-key/i.test(clave) ? '••••••••' : valor;
+  });
+  return copia;
+}
+
+function agregarPaso(traza: PasoTraza[], paso: PasoTraza): void {
+  traza.push({ ...paso, cabeceras: ocultarCredenciales(paso.cabeceras) });
 }
 
 async function actualizarCampo(
@@ -302,25 +361,52 @@ async function actualizarCampo(
   tradingCompany: string,
   clave: string,
   valor: string,
+  traza: PasoTraza[],
 ): Promise<{ ok: boolean; error?: string }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const inicio = Date.now();
+  const url = `${baseUrl}/api/purchase-orders/${encodeURIComponent(orderNumber)}`;
+  const cuerpoEnviado = { trading_company: tradingCompany, [clave]: valor };
   try {
-    const url = `${baseUrl}/api/purchase-orders/${encodeURIComponent(orderNumber)}`;
     const cabeceras = cabecerasRaga({ 'Content-Type': 'application/json', Accept: 'application/json' });
     if (!cabeceras) return { ok: false, error: FALTA_TOKEN };
     const resp = await fetch(url, {
       method: 'PUT',
       headers: cabeceras,
       // Un solo dato por petición: Raga aplica Carbon::parse al valor recibido.
-      body: JSON.stringify({ trading_company: tradingCompany, [clave]: valor }),
+      body: JSON.stringify(cuerpoEnviado),
       signal: controller.signal,
     });
     const cuerpo = await resp.text();
+    agregarPaso(traza, {
+      etiqueta: `PUT /api/purchase-orders · ${clave}`,
+      metodo: 'PUT',
+      url,
+      parametros: null,
+      cabeceras,
+      cuerpo: cuerpoEnviado,
+      status: resp.status,
+      respuesta: cuerpo,
+      duracion_ms: Date.now() - inicio,
+      order_number: orderNumber,
+    });
     if (!resp.ok) return { ok: false, error: `Raga respondió ${resp.status}: ${detalleUpstream(cuerpo)}` };
     return { ok: true };
   } catch (error) {
     const abortado = error instanceof Error && error.name === 'AbortError';
+    agregarPaso(traza, {
+      etiqueta: `PUT /api/purchase-orders · ${clave}`,
+      metodo: 'PUT',
+      url,
+      parametros: null,
+      cabeceras: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: 'Bearer ••••••••' },
+      cuerpo: cuerpoEnviado,
+      status: null,
+      respuesta: abortado ? 'Raga no respondió a tiempo.' : 'No se pudo contactar Raga.',
+      duracion_ms: Date.now() - inicio,
+      order_number: orderNumber,
+    });
     return { ok: false, error: abortado ? 'Raga no respondió a tiempo.' : 'No se pudo contactar Raga.' };
   } finally {
     clearTimeout(timer);

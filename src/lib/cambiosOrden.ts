@@ -521,9 +521,17 @@ export async function aprobarCambio(params: {
 
   const entornoRaga: RagaEnv = solicitud.api_env === 'production' ? 'production' : 'qa';
   const campo = campoEditableDeTipo(solicitud.tipo);
+  const moduloLog = solicitud.tipo === 'incoterm' ? 'incoterm' : 'carga-lista';
 
   // 2) Revalidar el valor vigente en Raga antes de escribir.
-  const consulta = await buscarPurchaseOrder(solicitud.order_number, entornoRaga);
+  const consulta = await buscarPurchaseOrder(solicitud.order_number, entornoRaga, {
+    usuarioId: aprobadorId,
+    usuarioNombre: aprobadorNombre,
+    modulo: moduloLog,
+    origen: 'aprobaciones',
+    orderNumber: solicitud.order_number,
+    solicitudId: solicitud.id,
+  });
   if (!consulta.ok) {
     return { ok: false, error: consulta.error || 'No se pudo consultar la PO en Raga para revalidar.' };
   }
@@ -608,6 +616,14 @@ export async function aprobarCambio(params: {
       etiquetas: etiquetasCampos,
       apiEnv: entornoRaga,
       requestId: solicitud.id,
+    }, {
+      usuarioId: aprobadorId,
+      usuarioNombre: aprobadorNombre,
+      modulo: moduloLog,
+      origen: 'aprobaciones',
+      orderNumber: solicitud.order_number,
+      solicitudId: solicitud.id,
+      apiEnv: entornoRaga,
     })
     : { ok: true, aplicados: [] as string[], fallidos: [] as string[], error: undefined };
 

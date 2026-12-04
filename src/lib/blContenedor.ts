@@ -1,4 +1,6 @@
 import { supabase } from './supabase';
+import { registrarTrazaRaga } from './ragaLogs';
+import type { PasoTrazaRaga } from './ragaApi';
 
 // ============================================================
 // BL Y CONTENEDOR · AGENTES DE CARGA
@@ -173,6 +175,13 @@ export interface EnvioBlParams {
 }
 
 export async function enviarCambioBlContenedor(params: EnvioBlParams): Promise<ResultadoEnvioBl> {
+  const entorno = params.apiEnv || 'production';
+  const contextoBase = {
+    modulo: 'bl-contenedor',
+    origen: 'carga-bl',
+    apiEnv: entorno,
+    orderNumber: params.orderNumber,
+  };
   try {
     const { data, error } = await supabase.functions.invoke('actualizar-bl-contenedor-raga', {
       body: {
@@ -182,15 +191,54 @@ export async function enviarCambioBlContenedor(params: EnvioBlParams): Promise<R
         contenedor: params.contenedor || null,
         change_reason: params.motivo,
         other_reason_detail: params.detalleMotivo || null,
-        api_env: params.apiEnv || 'production',
+        api_env: entorno,
       },
     });
 
-    if (error) return { ok: false, error: await mensajeDeErrorFuncion(error) };
-    if (!data) return { ok: false, error: 'La actualización devolvió una respuesta vacía.' };
-    return data as ResultadoEnvioBl;
+    if (error) {
+      const mensaje = await mensajeDeErrorFuncion(error);
+      await registrarTrazaRaga([], {
+        ...contextoBase,
+        accion: 'bl-actualizar-campo',
+        errorMensaje: mensaje,
+      });
+      return { ok: false, error: mensaje };
+    }
+    if (!data) {
+      const mensaje = 'La actualización devolvió una respuesta vacía.';
+      await registrarTrazaRaga([], {
+        ...contextoBase,
+        accion: 'bl-actualizar-campo',
+        errorMensaje: mensaje,
+      });
+      return { ok: false, error: mensaje };
+    }
+
+    const resultado = data as ResultadoEnvioBl & { traza?: PasoTrazaRaga[] };
+    const pasos = resultado.traza || [];
+    const consultas = pasos.filter((p) => (p.metodo || '').toUpperCase() === 'GET');
+    const escrituras = pasos.filter((p) => (p.metodo || '').toUpperCase() !== 'GET');
+    const mensajeError = resultado.ok ? null : (resultado.error || null);
+
+    await registrarTrazaRaga(consultas, {
+      ...contextoBase,
+      accion: 'bl-consulta-po',
+      errorMensaje: consultas.length === 0 ? mensajeError : null,
+    });
+    await registrarTrazaRaga(escrituras, {
+      ...contextoBase,
+      accion: 'bl-actualizar-campo',
+      errorMensaje: escrituras.length === 0 ? mensajeError : null,
+    });
+
+    return resultado;
   } catch (err) {
     const mensaje = err instanceof Error ? err.message : 'Error inesperado al actualizar el BL y el contenedor.';
+    await registrarTrazaRaga([], {
+      ...contextoBase,
+      accion: 'bl-actualizar-campo',
+      errorMensaje: mensaje,
+    });
     return { ok: false, error: mensaje };
   }
 }

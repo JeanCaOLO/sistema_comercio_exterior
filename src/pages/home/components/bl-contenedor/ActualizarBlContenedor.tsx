@@ -89,7 +89,12 @@ export default function ActualizarBlContenedor({
     setTickets([]);
 
     const [res, vinculados] = await Promise.all([
-      buscarPurchaseOrder(numero, ambiente),
+      buscarPurchaseOrder(numero, ambiente, {
+        modulo: 'bl-contenedor',
+        origen: 'consulta',
+        orderNumber: numero,
+        apiEnv: ambiente,
+      }),
       buscarTicketsPorPo(numero),
     ]);
 

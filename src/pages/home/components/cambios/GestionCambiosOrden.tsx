@@ -7,6 +7,7 @@ import SolicitarCambioEtd from '@/pages/home/components/SolicitarCambioEtd';
 import SolicitarCambioCampo from './SolicitarCambioCampo';
 import DashboardCambios from './DashboardCambios';
 import ListaCambios from './ListaCambios';
+import LogsRaga from './LogsRaga';
 
 export type VistaCambios =
   | 'dashboard'
@@ -41,6 +42,8 @@ export default function GestionCambiosOrden({
   const { perfil } = useAuth();
   const [rolesAprobacion, setRolesAprobacion] = useState<string[]>([]);
   const [pendientes, setPendientes] = useState(0);
+  // El log de llamadas a Raga se abre como pestaña interna, sin cambiar de módulo.
+  const [mostrarLogs, setMostrarLogs] = useState(false);
 
   const usuarioId = perfil?.id || '';
   const usuarioNombre = perfil?.nombre || perfil?.email || '';
@@ -50,6 +53,12 @@ export default function GestionCambiosOrden({
   const incluirQa = puedeElegirEntorno;
   const esAdministrador = roles.some((r) => r.trim().toLowerCase() === 'administrador');
   const puedeAprobarPropias = esAdministrador || puedeElegirEntorno;
+  const emailUsuario = perfil?.email || '';
+
+  // Al navegar a otra sección del módulo se cierra el log.
+  useEffect(() => {
+    setMostrarLogs(false);
+  }, [vista]);
 
   useEffect(() => {
     cargarRolesAprobacionEtd().then(setRolesAprobacion);
@@ -91,12 +100,26 @@ export default function GestionCambiosOrden({
 
       {/* Tabs */}
       <div className="flex flex-wrap items-center gap-1 p-1 bg-gray-100 rounded-xl mb-6 w-fit">
+        {esAdministrador && (
+          <button
+            onClick={() => setMostrarLogs(true)}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap cursor-pointer ${
+              mostrarLogs ? 'bg-white text-teal-700 shadow-sm' : 'text-gray-600 hover:text-gray-900'
+            }`}
+          >
+            <i className="ri-code-s-slash-line"></i>
+            Logs de Raga
+          </button>
+        )}
         {TABS.filter((t) => t.id !== 'aprobaciones' || puedeAprobar).map((t) => (
           <button
             key={t.id}
-            onClick={() => onCambiarVista(t.id)}
+            onClick={() => {
+              setMostrarLogs(false);
+              onCambiarVista(t.id);
+            }}
             className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap cursor-pointer ${
-              vista === t.id ? 'bg-white text-teal-700 shadow-sm' : 'text-gray-600 hover:text-gray-900'
+              !mostrarLogs && vista === t.id ? 'bg-white text-teal-700 shadow-sm' : 'text-gray-600 hover:text-gray-900'
             }`}
           >
             <i className={t.icono}></i>
@@ -110,7 +133,7 @@ export default function GestionCambiosOrden({
         ))}
       </div>
 
-      {vista === 'dashboard' && (
+      {!mostrarLogs && vista === 'dashboard' && (
         <DashboardCambios
           usuarioId={usuarioId}
           usuarioNombre={usuarioNombre}
@@ -127,15 +150,20 @@ export default function GestionCambiosOrden({
         />
       )}
 
-      {vista === 'etd-solicitar' && (
+      {esAdministrador && mostrarLogs && <LogsRaga />}
+
+      {!mostrarLogs && vista === 'etd-solicitar' && (
         <SolicitarCambioEtd
           usuarioId={usuarioId}
           usuarioNombre={usuarioNombre}
+          usuarioEmail={emailUsuario}
           puedeElegirEntorno={puedeElegirEntorno}
+          puedeVerLogs={esAdministrador}
+          onVerHistorialLogs={() => setMostrarLogs(true)}
         />
       )}
 
-      {(vista === 'carga-lista-solicitar' || vista === 'incoterm-solicitar') && (
+      {!mostrarLogs && (vista === 'carga-lista-solicitar' || vista === 'incoterm-solicitar') && (
         <SolicitarCambioCampo
           tipo={tipos[vista]}
           usuarioId={usuarioId}
@@ -144,7 +172,7 @@ export default function GestionCambiosOrden({
         />
       )}
 
-      {vista === 'aprobaciones' && (
+      {!mostrarLogs && vista === 'aprobaciones' && (
         puedeAprobar ? (
           <ListaCambios
             modo="aprobaciones"
@@ -168,7 +196,7 @@ export default function GestionCambiosOrden({
         )
       )}
 
-      {vista === 'historial' && (
+      {!mostrarLogs && vista === 'historial' && (
         <ListaCambios
           modo="historial"
           usuarioId={usuarioId}

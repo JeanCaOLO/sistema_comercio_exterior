@@ -1,13 +1,25 @@
 import { useState } from 'react';
-import { buscarPurchaseOrder, normalizarListaPos, normalizarFecha, RAGA_ENV_LABEL, type RagaEnv } from '@/lib/ragaApi';
+import {
+  buscarPurchaseOrder,
+  normalizarListaPos,
+  normalizarFecha,
+  RAGA_ENV_LABEL,
+  type PasoTrazaRaga,
+  type RagaEnv,
+} from '@/lib/ragaApi';
 import { crearSolicitudEtd, obtenerSolicitudPendienteEtd } from '@/lib/etdCambios';
+import PanelTrazaRaga from '@/pages/home/components/cambios/PanelTrazaRaga';
 import { MOTIVOS_CAMBIO_ETD, humanizarClave } from '@/lib/etdMotivos';
 import { formatearFechaCorta } from '@/lib/fechas';
 
 interface SolicitarCambioEtdProps {
   usuarioId: string;
   usuarioNombre: string;
+  usuarioEmail?: string;
   puedeElegirEntorno?: boolean;
+  // El log de llamadas a Raga es visible únicamente para administradores.
+  puedeVerLogs?: boolean;
+  onVerHistorialLogs?: () => void;
 }
 
 // Extrae el primer valor no vacío entre varias posibles claves.
@@ -135,7 +147,14 @@ const CLAVES_RESALTADAS = new Set([
   'date_etd_initial', 'etd_initial', 'date_etd', 'etd',
 ]);
 
-export default function SolicitarCambioEtd({ usuarioId, usuarioNombre, puedeElegirEntorno = false }: SolicitarCambioEtdProps) {
+export default function SolicitarCambioEtd({
+  usuarioId,
+  usuarioNombre,
+  usuarioEmail = '',
+  puedeElegirEntorno = false,
+  puedeVerLogs = false,
+  onVerHistorialLogs,
+}: SolicitarCambioEtdProps) {
   // Producción es el entorno por defecto. QA queda como opción manual para pruebas
   // (solo visible para usuarios autorizados) y no se recuerda entre sesiones.
   const [entorno, setEntorno] = useState<RagaEnv>('production');
@@ -154,6 +173,8 @@ export default function SolicitarCambioEtd({ usuarioId, usuarioNombre, puedeEleg
   const [enviando, setEnviando] = useState(false);
   const [exito, setExito] = useState('');
   const [infoAbierta, setInfoAbierta] = useState(true);
+  const [traza, setTraza] = useState<PasoTrazaRaga[]>([]);
+  const [errorTraza, setErrorTraza] = useState('');
 
   const po = listaPos[indice] || null;
   const orderNumber = String(campo(po, 'order_number', 'po_number') || poInput || '');
@@ -177,6 +198,8 @@ export default function SolicitarCambioEtd({ usuarioId, usuarioNombre, puedeEleg
     setMotivo('');
     setOtroDetalle('');
     setErrorForm('');
+    setTraza([]);
+    setErrorTraza('');
   };
 
   const cambiarEntorno = (nuevo: RagaEnv) => {
@@ -200,8 +223,22 @@ export default function SolicitarCambioEtd({ usuarioId, usuarioNombre, puedeEleg
     setExito('');
     limpiarResultado();
 
-    const res = await buscarPurchaseOrder(numero, entornoActivo);
+    const res = await buscarPurchaseOrder(numero, entornoActivo, {
+      usuarioId,
+      usuarioEmail,
+      usuarioNombre,
+      modulo: 'etd',
+      origen: 'solicitar',
+      orderNumber: numero,
+      apiEnv: entornoActivo,
+    });
     setBuscando(false);
+
+    // Se guarda en el historial cada petición real a Raga con su respuesta.
+    // Se acumulan las llamadas de la sesión (la más reciente primero).
+    setTraza((prev) => [...(res.traza || []), ...prev].slice(0, 20));
+    setErrorTraza(res.ok ? '' : (res.error || ''));
+
     if (!res.ok) {
       setErrorBusqueda(res.error || 'No se pudo consultar la PO en Raga.');
       return;
@@ -358,6 +395,17 @@ export default function SolicitarCambioEtd({ usuarioId, usuarioNombre, puedeEleg
           </div>
         )}
       </div>
+
+      {/* Log de la última consulta a Raga (solo administradores) */}
+      {puedeVerLogs && (traza.length > 0 || errorTraza) && (
+        <PanelTrazaRaga
+          traza={traza}
+          error={errorTraza}
+          orderNumber={poInput.trim() || orderNumber}
+          apiEnvLabel={RAGA_ENV_LABEL[entornoActivo]}
+          onVerHistorial={onVerHistorialLogs}
+        />
+      )}
 
       {po && (
         <>

@@ -178,7 +178,12 @@ export default function SolicitarCambioCampo({
     setExito('');
     limpiarResultado();
 
-    const res = await buscarPurchaseOrder(numero, entornoActivo);
+    const res = await buscarPurchaseOrder(numero, entornoActivo, {
+      modulo: tipo === 'incoterm' ? 'incoterm' : 'carga-lista',
+      origen: 'solicitar',
+      orderNumber: numero,
+      apiEnv: entornoActivo,
+    });
     setBuscando(false);
     if (!res.ok) {
       setErrorBusqueda(res.error || 'No se pudo consultar la PO en Raga.');

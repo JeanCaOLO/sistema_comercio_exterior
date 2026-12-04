@@ -714,7 +714,14 @@ export async function aprobarSolicitudFechas(params: {
   const entornoRaga: RagaEnv = solicitud.api_env === 'production' ? 'production' : 'qa';
 
   // 2) Releer la PO y validar que las fechas no cambiaron desde la solicitud.
-  const consulta = await buscarPurchaseOrder(solicitud.order_number, entornoRaga);
+  const consulta = await buscarPurchaseOrder(solicitud.order_number, entornoRaga, {
+    usuarioId: aprobadorId,
+    usuarioNombre: aprobadorNombre,
+    modulo: 'po-fechas',
+    origen: 'aprobaciones',
+    orderNumber: solicitud.order_number,
+    solicitudId: solicitud.id,
+  });
   if (!consulta.ok) {
     return { ok: false, error: consulta.error || 'No se pudo consultar la PO en Raga para revalidar.' };
   }
@@ -762,6 +769,14 @@ export async function aprobarSolicitudFechas(params: {
       etiquetas,
       apiEnv: entornoRaga,
       requestId: solicitud.id,
+    }, {
+      usuarioId: aprobadorId,
+      usuarioNombre: aprobadorNombre,
+      modulo: 'po-fechas',
+      origen: 'aprobaciones',
+      orderNumber: solicitud.order_number,
+      solicitudId: solicitud.id,
+      apiEnv: entornoRaga,
     })
     : { ok: true, aplicados: [] as string[], fallidos: [] as string[], error: undefined };
 

@@ -135,7 +135,12 @@ export default function SolicitarCambioFechas({
     setExito('');
     limpiarResultado();
 
-    const res = await buscarPurchaseOrder(numero, entornoActivo);
+    const res = await buscarPurchaseOrder(numero, entornoActivo, {
+      modulo: 'po-fechas',
+      origen: 'solicitar',
+      orderNumber: numero,
+      apiEnv: entornoActivo,
+    });
     setBuscando(false);
     if (!res.ok) {
       setErrorBusqueda(res.error || 'No se pudo consultar la PO en Raga.');

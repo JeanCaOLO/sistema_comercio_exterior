@@ -28,8 +28,15 @@ const DEFAULT_QA_URL = 'https://olo.orders.raga-x.ai';
 const DEFAULT_PROD_URL = 'https://next.ologistics.com';
 
 Deno.serve(async (req: Request) => {
+  // Registro de cada llamada HTTP real a Raga (para el log de auditoría).
+  const traza: PasoTraza[] = [];
+  const responder = (payload: unknown, status = 200) => json(
+    { ...(payload as Record<string, unknown>), traza },
+    status,
+  );
+
   if (req.method === 'OPTIONS') {
-    return json({ ok: true }, 200);
+    return responder({ ok: true }, 200);
   }
 
   try {
@@ -40,7 +47,7 @@ Deno.serve(async (req: Request) => {
     // 1) Identificar al usuario que invoca la función.
     const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
     if (!token || !supabaseUrl || !anonKey) {
-      return json({ ok: false, error: 'Falta la autenticación del usuario.' }, 401);
+      return responder({ ok: false, error: 'Falta la autenticación del usuario.' }, 401);
     }
 
     const authClient = createClient(supabaseUrl, anonKey, {
@@ -49,7 +56,7 @@ Deno.serve(async (req: Request) => {
     const { data: userData, error: userError } = await authClient.auth.getUser(token);
     const email = (userData?.user?.email || '').trim().toLowerCase();
     if (userError || !email) {
-      return json({ ok: false, error: 'Sesión inválida o expirada. Iniciá sesión de nuevo.' }, 401);
+      return responder({ ok: false, error: 'Sesión inválida o expirada. Iniciá sesión de nuevo.' }, 401);
     }
 
     let body: Record<string, any> = {};
@@ -68,10 +75,10 @@ Deno.serve(async (req: Request) => {
 
     if (action === 'get-purchase-order') {
       const orderNumber = String(body?.order_number || '').trim();
-      if (!orderNumber) return json({ ok: false, error: 'Falta el número de orden (order_number).' }, 400);
+      if (!orderNumber) return responder({ ok: false, error: 'Falta el número de orden (order_number).' }, 400);
 
       const cabeceras = cabecerasRaga({ Accept: 'application/json' });
-      if (!cabeceras) return json({ ok: false, error: FALTA_TOKEN }, 500);
+      if (!cabeceras) return responder({ ok: false, error: FALTA_TOKEN }, 500);
 
       const buscado = soloDigitos(orderNumber);
 
@@ -89,7 +96,7 @@ Deno.serve(async (req: Request) => {
       let ultimoStatus: number | null = null;
 
       for (let i = 0; i < consultas.length; i += 1) {
-        const res = await pedirListadoRaga(baseUrl, consultas[i], cabeceras);
+        const res = await pedirListadoRaga(baseUrl, consultas[i], cabeceras, traza);
         if (!res.ok) {
           if (res.error) {
             ultimoError = res.error;
@@ -108,20 +115,20 @@ Deno.serve(async (req: Request) => {
           : res.lista.filter((po) => coincideNumeroPo(po, buscado));
 
         if (lista.length > 0) {
-          return json({ ok: true, api_env: apiEnv, origen: 'filtro', data: { data: lista } });
+          return responder({ ok: true, api_env: apiEnv, origen: 'filtro', data: { data: lista } });
         }
       }
 
       // Último recurso: listado paginado comparando por dígitos.
-      const escaneo = await escanearListadoRaga(baseUrl, buscado, cabeceras);
+      const escaneo = await escanearListadoRaga(baseUrl, buscado, cabeceras, traza);
       if (escaneo.lista.length > 0) {
-        return json({ ok: true, api_env: apiEnv, origen: 'listado', data: { data: escaneo.lista } });
+        return responder({ ok: true, api_env: apiEnv, origen: 'listado', data: { data: escaneo.lista } });
       }
 
       // Ninguna estrategia encontró la PO. Si además hubo un error real de la
       // API (401, 500, timeout), se informa ese error y no un "no existe".
       if (ultimoError) {
-        return json({
+        return responder({
           ok: false,
           api_env: apiEnv,
           upstream_status: ultimoStatus,
@@ -129,7 +136,7 @@ Deno.serve(async (req: Request) => {
         });
       }
 
-      return json({ ok: true, api_env: apiEnv, origen: 'sin-resultados', data: { data: [] } });
+      return responder({ ok: true, api_env: apiEnv, origen: 'sin-resultados', data: { data: [] } });
     }
 
     if (action === 'update-etd-initial') {
@@ -137,29 +144,28 @@ Deno.serve(async (req: Request) => {
       const tradingCompany = String(body?.trading_company || '').trim();
       const dateEtdInitial = String(body?.date_etd_initial || '').trim();
       if (!orderNumber || !tradingCompany || !dateEtdInitial) {
-        return json({ ok: false, error: 'Faltan datos obligatorios (order_number, trading_company, date_etd_initial).' }, 400);
+        return responder({ ok: false, error: 'Faltan datos obligatorios (order_number, trading_company, date_etd_initial).' }, 400);
       }
 
       const url = `${baseUrl}/api/purchase-orders/${encodeURIComponent(orderNumber)}`;
       const cabeceras = cabecerasRaga({ 'Content-Type': 'application/json', Accept: 'application/json' });
-      if (!cabeceras) return json({ ok: false, error: FALTA_TOKEN }, 500);
-      const resp = await fetch(url, {
+      if (!cabeceras) return responder({ ok: false, error: FALTA_TOKEN }, 500);
+      const resp = await llamarRaga(url, {
         method: 'PUT',
         headers: cabeceras,
         // Actualización parcial: solo el ETD Inicial y la compañía identificadora.
         body: JSON.stringify({ trading_company: tradingCompany, date_etd_initial: dateEtdInitial }),
-      });
-      const textoResp = await resp.text();
+      }, traza, 'PUT /api/purchase-orders/{po} · ETD Inicial');
 
       if (!resp.ok) {
-        return json({
+        return responder({
           ok: false,
           api_env: apiEnv,
           upstream_status: resp.status,
-          error: `Raga (${apiEnv}) respondió ${resp.status}: ${detalleUpstream(textoResp)}`,
+          error: `Raga (${apiEnv}) respondió ${resp.status}: ${detalleUpstream(resp.texto)}`,
         });
       }
-      return json({ ok: true, api_env: apiEnv, data: parseSeguro(textoResp) });
+      return responder({ ok: true, api_env: apiEnv, data: parseSeguro(resp.texto) });
     }
 
     // Diagnóstico: devuelve cómo expone Raga la etapa de una PO concreta.
@@ -167,16 +173,16 @@ Deno.serve(async (req: Request) => {
     if (action === 'diagnose-kanban') {
       const orderNumber = String(body?.order_number || '').trim();
       const tradingCompany = String(body?.trading_company || '').trim();
-      if (!orderNumber) return json({ ok: false, error: 'Falta el número de orden (order_number).' }, 400);
+      if (!orderNumber) return responder({ ok: false, error: 'Falta el número de orden (order_number).' }, 400);
 
       const cabeceras = cabecerasRaga({ Accept: 'application/json' });
-      if (!cabeceras) return json({ ok: false, error: FALTA_TOKEN }, 500);
+      if (!cabeceras) return responder({ ok: false, error: FALTA_TOKEN }, 500);
 
-      const lectura = await leerPo(baseUrl, orderNumber, tradingCompany, cabeceras);
+      const lectura = await leerPo(baseUrl, orderNumber, tradingCompany, cabeceras, traza);
       if (!lectura.ok || !lectura.po) {
-        return json({ ok: false, api_env: apiEnv, error: lectura.error || 'No se pudo leer la PO en Raga.' });
+        return responder({ ok: false, api_env: apiEnv, error: lectura.error || 'No se pudo leer la PO en Raga.' });
       }
-      return json({
+      return responder({
         ok: true,
         api_env: apiEnv,
         campos_etapa: camposEtapa(lectura.po),
@@ -200,22 +206,22 @@ Deno.serve(async (req: Request) => {
       };
 
       if (!orderNumber || !tradingCompany) {
-        return json({ ok: false, error: 'Faltan datos obligatorios (order_number, trading_company).' }, 400);
+        return responder({ ok: false, error: 'Faltan datos obligatorios (order_number, trading_company).' }, 400);
       }
       if (!objetivo.valor) {
-        return json({ ok: false, error: 'Falta la etapa destino (status_value).' }, 400);
+        return responder({ ok: false, error: 'Falta la etapa destino (status_value).' }, 400);
       }
       if (!CAMPOS_ETAPA.has(fieldKey)) {
-        return json({ ok: false, error: `El campo de etapa "${fieldKey}" no está habilitado para este módulo.` }, 400);
+        return responder({ ok: false, error: `El campo de etapa "${fieldKey}" no está habilitado para este módulo.` }, 400);
       }
 
       const cabeceras = cabecerasRaga({ 'Content-Type': 'application/json', Accept: 'application/json' });
-      if (!cabeceras) return json({ ok: false, error: FALTA_TOKEN }, 500);
+      if (!cabeceras) return responder({ ok: false, error: FALTA_TOKEN }, 500);
 
       // 1) Estado actual real de la PO.
-      const antes = await leerPo(baseUrl, orderNumber, tradingCompany, cabeceras);
+      const antes = await leerPo(baseUrl, orderNumber, tradingCompany, cabeceras, traza);
       if (!antes.ok || !antes.po) {
-        return json({
+        return responder({
           ok: false,
           api_env: apiEnv,
           verificado: false,
@@ -225,7 +231,7 @@ Deno.serve(async (req: Request) => {
 
       // 2) Si ya está en la etapa destino no hace falta escribir nada.
       if (coincideEtapa(antes.po, objetivo)) {
-        return json({
+        return responder({
           ok: true,
           api_env: apiEnv,
           verificado: true,
@@ -238,30 +244,17 @@ Deno.serve(async (req: Request) => {
       const intentos: ResultadoIntento[] = [];
 
       for (const plan of planes) {
-        let resp: Response;
-        try {
-          resp = await fetch(plan.url, {
-            method: plan.metodo,
-            headers: cabeceras,
-            body: JSON.stringify(plan.cuerpo),
-          });
-        } catch (e) {
-          intentos.push({
-            ruta: plan.etiqueta,
-            enviado: plan.cuerpo,
-            status: null,
-            respuesta: e instanceof Error ? e.message : 'sin respuesta',
-            verificado: false,
-          });
-          continue;
-        }
+        const resp = await llamarRaga(plan.url, {
+          method: plan.metodo,
+          headers: cabeceras,
+          body: JSON.stringify(plan.cuerpo),
+        }, traza, plan.etiqueta);
 
-        const textoRespuesta = await resp.text();
         const registro: ResultadoIntento = {
           ruta: plan.etiqueta,
           enviado: plan.cuerpo,
           status: resp.status,
-          respuesta: detalleUpstream(textoRespuesta),
+          respuesta: detalleUpstream(resp.texto),
           verificado: false,
         };
         intentos.push(registro);
@@ -270,10 +263,10 @@ Deno.serve(async (req: Request) => {
         if (!resp.ok) continue;
 
         // Verificación real: se relee la PO y se compara la etapa observada.
-        const despues = await leerPo(baseUrl, orderNumber, tradingCompany, cabeceras);
+        const despues = await leerPo(baseUrl, orderNumber, tradingCompany, cabeceras, traza);
         if (despues.ok && despues.po && coincideEtapa(despues.po, objetivo)) {
           registro.verificado = true;
-          return json({
+          return responder({
             ok: true,
             api_env: apiEnv,
             verificado: true,
@@ -290,7 +283,7 @@ Deno.serve(async (req: Request) => {
         .join(' · ');
       const ultima = intentos.length > 0 ? intentos[intentos.length - 1].respuesta : '';
 
-      return json({
+      return responder({
         ok: false,
         api_env: apiEnv,
         verificado: false,
@@ -306,10 +299,10 @@ Deno.serve(async (req: Request) => {
       const entrada = body?.fields;
 
       if (!orderNumber || !tradingCompany) {
-        return json({ ok: false, error: 'Faltan datos obligatorios (order_number, trading_company).' }, 400);
+        return responder({ ok: false, error: 'Faltan datos obligatorios (order_number, trading_company).' }, 400);
       }
       if (!entrada || typeof entrada !== 'object' || Array.isArray(entrada)) {
-        return json({ ok: false, error: 'Faltan los campos a actualizar (fields).' }, 400);
+        return responder({ ok: false, error: 'Faltan los campos a actualizar (fields).' }, 400);
       }
 
       // Solo se permiten claves técnicas simples y nunca campos identificadores
@@ -322,10 +315,10 @@ Deno.serve(async (req: Request) => {
       for (const [clave, valor] of Object.entries(entrada)) {
         const nombre = String(clave || '').trim();
         if (!/^[a-z][a-z0-9_]{1,60}$/.test(nombre)) {
-          return json({ ok: false, error: `Nombre de campo inválido: ${nombre || '(vacío)'}` }, 400);
+          return responder({ ok: false, error: `Nombre de campo inválido: ${nombre || '(vacío)'}` }, 400);
         }
         if (RESERVADOS.has(nombre)) {
-          return json({ ok: false, error: `El campo "${nombre}" no se puede modificar desde este módulo.` }, 400);
+          return responder({ ok: false, error: `El campo "${nombre}" no se puede modificar desde este módulo.` }, 400);
         }
         if (valor === null || valor === undefined) continue;
         // Los campos booleanos (ej. carga_lista_validada) se envían como boolean.
@@ -337,35 +330,34 @@ Deno.serve(async (req: Request) => {
       }
 
       if (Object.keys(fields).length === 0) {
-        return json({ ok: false, error: 'No hay cambios para enviar a Raga.' }, 400);
+        return responder({ ok: false, error: 'No hay cambios para enviar a Raga.' }, 400);
       }
 
       const url = `${baseUrl}/api/purchase-orders/${encodeURIComponent(orderNumber)}`;
       const cabeceras = cabecerasRaga({ 'Content-Type': 'application/json', Accept: 'application/json' });
-      if (!cabeceras) return json({ ok: false, error: FALTA_TOKEN }, 500);
-      const resp = await fetch(url, {
+      if (!cabeceras) return responder({ ok: false, error: FALTA_TOKEN }, 500);
+      const resp = await llamarRaga(url, {
         method: 'PUT',
         headers: cabeceras,
         body: JSON.stringify({ trading_company: tradingCompany, ...fields }),
-      });
-      const textoResp = await resp.text();
+      }, traza, 'PUT /api/purchase-orders/{po} · Campos');
 
       if (!resp.ok) {
-        return json({
+        return responder({
           ok: false,
           api_env: apiEnv,
           upstream_status: resp.status,
           enviado: fields,
-          error: `Raga (${apiEnv}) respondió ${resp.status}: ${detalleUpstream(textoResp)}`,
+          error: `Raga (${apiEnv}) respondió ${resp.status}: ${detalleUpstream(resp.texto)}`,
         });
       }
-      return json({ ok: true, api_env: apiEnv, data: parseSeguro(textoResp) });
+      return responder({ ok: true, api_env: apiEnv, data: parseSeguro(resp.texto) });
     }
 
-    return json({ ok: false, error: `Acción no reconocida: ${action || '(vacía)'}` }, 400);
+    return responder({ ok: false, error: `Acción no reconocida: ${action || '(vacía)'}` }, 400);
   } catch (err) {
     const mensaje = err instanceof Error ? err.message : 'Error inesperado en la función raga-olo.';
-    return json({ ok: false, error: mensaje }, 500);
+    return responder({ ok: false, error: mensaje }, 500);
   }
 });
 
@@ -481,27 +473,21 @@ async function pedirListadoRaga(
   baseUrl: string,
   consulta: string,
   cabeceras: Record<string, string>,
+  traza: PasoTraza[],
 ): Promise<RespuestaListadoRaga> {
   const controller = new AbortController();
   const temporizador = setTimeout(() => controller.abort(), TIMEOUT_RAGA_MS);
   try {
-    const resp = await fetch(`${baseUrl}/api/purchase-orders${consulta}`, {
-      method: 'GET',
-      headers: cabeceras,
-      signal: controller.signal,
-    });
-    const textoResp = await resp.text();
+    const resp = await llamarRaga(
+      `${baseUrl}/api/purchase-orders${consulta}`,
+      { method: 'GET', headers: cabeceras, signal: controller.signal },
+      traza,
+      `GET /api/purchase-orders${consulta.split('&')[0]}`,
+    );
     if (!resp.ok) {
-      return { ok: false, status: resp.status, lista: [], error: detalleUpstream(textoResp) };
+      return { ok: false, status: resp.status, lista: [], error: detalleUpstream(resp.texto) };
     }
-    return { ok: true, status: resp.status, lista: listaPos(parseSeguro(textoResp)) };
-  } catch (e) {
-    return {
-      ok: false,
-      status: null,
-      lista: [],
-      error: e instanceof Error ? e.message : 'Sin respuesta de Raga.',
-    };
+    return { ok: true, status: resp.status, lista: listaPos(parseSeguro(resp.texto)) };
   } finally {
     clearTimeout(temporizador);
   }
@@ -526,6 +512,7 @@ async function escanearListadoRaga(
   baseUrl: string,
   buscado: string,
   cabeceras: Record<string, string>,
+  traza: PasoTraza[],
 ): Promise<{ lista: Record<string, any>[]; error?: string }> {
   if (!buscado) return { lista: [] };
 
@@ -536,6 +523,7 @@ async function escanearListadoRaga(
       baseUrl,
       `?per_page=${PAGINA_RAGA}&page=${pagina}`,
       cabeceras,
+      traza,
     );
     if (!res.ok) return { lista: encontrados, error: res.error };
     if (res.lista.length === 0) break;
@@ -557,15 +545,16 @@ async function leerPo(
   orderNumber: string,
   tradingCompany: string,
   cabeceras: Record<string, string>,
+  traza: PasoTraza[],
 ): Promise<LecturaPo> {
   const url = `${baseUrl}/api/purchase-orders?order_number=${encodeURIComponent(orderNumber)}`;
-  let resp: Response;
-  try {
-    resp = await fetch(url, { method: 'GET', headers: cabeceras });
-  } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : 'No se pudo consultar Raga.' };
-  }
-  const cuerpo = await resp.text();
+  const resp = await llamarRaga(
+    url,
+    { method: 'GET', headers: cabeceras },
+    traza,
+    'GET /api/purchase-orders?order_number={po}',
+  );
+  const cuerpo = resp.texto;
   if (!resp.ok) {
     return { ok: false, error: `Raga respondió ${resp.status} al leer la PO: ${detalleUpstream(cuerpo)}` };
   }
@@ -836,6 +825,101 @@ function parseSeguro(textoRespuesta: string): unknown {
     return JSON.parse(textoRespuesta);
   } catch (_e) {
     return textoRespuesta;
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+// TRAZA DE LLAMADAS
+// Cada petición real a Raga se guarda con el método, la URL, los parámetros,
+// el cuerpo enviado (sin credenciales), el código y el cuerpo de la respuesta.
+// Se devuelve al cliente para que la guarde en el historial de auditoría.
+// ─────────────────────────────────────────────────────────────
+
+interface PasoTraza {
+  etiqueta: string;
+  metodo: string;
+  url: string;
+  parametros: Record<string, string> | null;
+  cabeceras: Record<string, string> | null;
+  cuerpo: unknown;
+  status: number | null;
+  respuesta: string;
+  duracion_ms: number;
+}
+
+const MAX_RESPUESTA_TRAZA = 4000;
+
+function parametrosDeUrl(url: string): Record<string, string> | null {
+  try {
+    const destino = new URL(url);
+    const salida: Record<string, string> = {};
+    destino.searchParams.forEach((valor, clave) => { salida[clave] = valor; });
+    return Object.keys(salida).length > 0 ? salida : null;
+  } catch (_e) {
+    return null;
+  }
+}
+
+// Copia las cabeceras ocultando cualquier credencial.
+function cabecerasPublicas(cabeceras?: Record<string, string>): Record<string, string> | null {
+  if (!cabeceras) return null;
+  const salida: Record<string, string> = {};
+  Object.entries(cabeceras).forEach(([clave, valor]) => {
+    const nombre = clave.toLowerCase();
+    if (nombre === 'authorization' || nombre === 'apikey' || nombre === 'x-api-key') {
+      salida[clave] = '••••••••';
+      return;
+    }
+    salida[clave] = valor;
+  });
+  return Object.keys(salida).length > 0 ? salida : null;
+}
+
+interface OpcionesLlamadaRaga {
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string;
+  signal?: AbortSignal;
+}
+
+interface ResultadoLlamadaRaga {
+  ok: boolean;
+  status: number | null;
+  texto: string;
+}
+
+async function llamarRaga(
+  url: string,
+  init: OpcionesLlamadaRaga,
+  traza: PasoTraza[],
+  etiqueta: string,
+): Promise<ResultadoLlamadaRaga> {
+  const inicio = Date.now();
+  const paso: PasoTraza = {
+    etiqueta,
+    metodo: init?.method || 'GET',
+    url,
+    parametros: parametrosDeUrl(url),
+    cabeceras: cabecerasPublicas(init?.headers),
+    cuerpo: init?.body ? parseSeguro(init.body) : null,
+    status: null,
+    respuesta: '',
+    duracion_ms: 0,
+  };
+
+  try {
+    const resp = await fetch(url, init as RequestInit);
+    const textoResp = await resp.text();
+    paso.status = resp.status;
+    paso.respuesta = textoResp.slice(0, MAX_RESPUESTA_TRAZA);
+    paso.duracion_ms = Date.now() - inicio;
+    traza.push(paso);
+    return { ok: resp.ok, status: resp.status, texto: textoResp };
+  } catch (e) {
+    paso.duracion_ms = Date.now() - inicio;
+    paso.respuesta = e instanceof Error ? e.message : 'Sin respuesta de Raga.';
+    traza.push(paso);
+    return { ok: false, status: null, texto: '' };
   }
 }
 

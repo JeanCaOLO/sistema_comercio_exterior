@@ -49,6 +49,19 @@ interface FilaBandeja {
   created_at: string | null;
 }
 
+interface PasoTraza {
+  etiqueta: string;
+  metodo: string;
+  url: string;
+  parametros: Record<string, string> | null;
+  cabeceras: Record<string, string> | null;
+  cuerpo: unknown;
+  status: number | null;
+  respuesta: string;
+  duracion_ms: number;
+  order_number?: string | null;
+}
+
 interface DatosRagaBandeja {
   etapa: string;
   etd: string;
@@ -165,6 +178,7 @@ Deno.serve(async (req: Request) => {
     const mapaAtds = referenciaRaga.atds;
 
     const inicioLote = Date.now();
+    const traza: PasoTraza[] = [];
     let consultas = 0;
     let procesados = 0;
     let actualizados = 0;
@@ -198,7 +212,7 @@ Deno.serve(async (req: Request) => {
           if (consultas > 0) await esperar(PAUSA_ENTRE_CONSULTAS_MS);
 
           consultas += 1;
-          const res = await consultarPo(baseUrl, orden);
+          const res = await consultarPo(baseUrl, orden, traza);
           if (!res.ok) {
             falloConsulta = true;
             notas.push(`PO ${orden}: ${res.error}`);
@@ -334,6 +348,7 @@ Deno.serve(async (req: Request) => {
       pendientes_restantes: pendientesRestantes,
       continuar: pendientesRestantes > 0,
       detalle,
+      traza,
     });
   } catch (err) {
     const mensaje = err instanceof Error ? err.message : 'Error inesperado en la sincronización de la bandeja.';
@@ -523,11 +538,13 @@ function cabecerasRaga(extra: Record<string, string> = {}): Record<string, strin
 async function consultarPo(
   baseUrl: string,
   orderNumber: string,
+  traza: PasoTraza[],
 ): Promise<{ ok: boolean; po?: Record<string, unknown>; error?: string }> {
   const controller = new AbortController();
   const temporizador = setTimeout(() => controller.abort(), TIMEOUT_CONSULTA_MS);
+  const inicio = Date.now();
+  const url = `${baseUrl}/api/purchase-orders?order_number=${encodeURIComponent(orderNumber)}`;
   try {
-    const url = `${baseUrl}/api/purchase-orders?order_number=${encodeURIComponent(orderNumber)}`;
     const cabeceras = cabecerasRaga({ Accept: 'application/json' });
     if (!cabeceras) {
       return { ok: false, error: 'Falta configurar el token de acceso de Raga en el backend (RAGA_API_TOKEN).' };
@@ -535,6 +552,18 @@ async function consultarPo(
 
     const resp = await fetch(url, { method: 'GET', headers: cabeceras, signal: controller.signal });
     const cuerpo = await resp.text();
+    agregarPaso(traza, {
+      etiqueta: 'GET /api/purchase-orders · consulta de PO',
+      metodo: 'GET',
+      url,
+      parametros: { order_number: orderNumber },
+      cabeceras,
+      cuerpo: null,
+      status: resp.status,
+      respuesta: cuerpo,
+      duracion_ms: Date.now() - inicio,
+      order_number: orderNumber,
+    });
 
     if (!resp.ok) {
       return { ok: false, error: `Raga respondió ${resp.status}.` };
@@ -568,10 +597,39 @@ async function consultarPo(
     return { ok: true, po: undefined };
   } catch (error) {
     const abortado = error instanceof Error && error.name === 'AbortError';
+    agregarPaso(traza, {
+      etiqueta: 'GET /api/purchase-orders · consulta de PO',
+      metodo: 'GET',
+      url,
+      parametros: { order_number: orderNumber },
+      cabeceras: { Accept: 'application/json', Authorization: 'Bearer ••••••••' },
+      cuerpo: null,
+      status: null,
+      respuesta: abortado ? 'Raga no respondió a tiempo.' : 'No se pudo contactar Raga.',
+      duracion_ms: Date.now() - inicio,
+      order_number: orderNumber,
+    });
     return { ok: false, error: abortado ? 'Raga no respondió a tiempo.' : 'No se pudo consultar Raga.' };
   } finally {
     clearTimeout(temporizador);
   }
+}
+
+// Cabeceras con las credenciales ocultas antes de guardarlas en el log.
+function ocultarCredenciales(
+  cabeceras: Record<string, string> | null,
+): Record<string, string> | null {
+  if (!cabeceras) return null;
+  const copia: Record<string, string> = {};
+  Object.entries(cabeceras).forEach(([clave, valor]) => {
+    copia[clave] = /authorization|token|apikey|api-key/i.test(clave) ? '••••••••' : valor;
+  });
+  return copia;
+}
+
+function agregarPaso(traza: PasoTraza[], paso: PasoTraza): void {
+  if (traza.length >= 60) return;
+  traza.push({ ...paso, cabeceras: ocultarCredenciales(paso.cabeceras) });
 }
 
 function normalizarLista(payload: unknown): Record<string, any>[] {
