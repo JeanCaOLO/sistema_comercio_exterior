@@ -4,6 +4,7 @@ import { useAuth } from '../../../contexts/AuthContext';
 import { cargarRutas, guardarRutas, type RutaLogistica } from '../../../lib/rutas';
 import { obtenerEmailsUsuarios } from '../../../lib/usuarios';
 import MatrizPermisos from './MatrizPermisos';
+import NotificacionesToastConfig from './configuracion/NotificacionesToastConfig';
 
 interface ConfiguracionProps {
   onPermisosActualizados?: (matriz: Record<string, string[]>) => void;
@@ -748,6 +749,17 @@ export default function Configuracion({ onPermisosActualizados }: ConfiguracionP
               Rutas
             </button>
             <button
+              onClick={() => setActiveTab('notificaciones')}
+              className={`px-6 py-3 rounded-lg font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                activeTab === 'notificaciones'
+                  ? 'bg-teal-50 text-teal-700'
+                  : 'text-gray-600 hover:bg-gray-50'
+              }`}
+            >
+              <i className="ri-notification-3-line mr-2"></i>
+              Notificaciones
+            </button>
+            <button
               onClick={() => setActiveTab('datos')}
               className={`px-6 py-3 rounded-lg font-medium transition-colors whitespace-nowrap cursor-pointer ${
                 activeTab === 'datos'
@@ -1174,6 +1186,8 @@ export default function Configuracion({ onPermisosActualizados }: ConfiguracionP
               )}
             </div>
           )}
+
+          {activeTab === 'notificaciones' && <NotificacionesToastConfig />}
 
           {activeTab === 'datos' && (
             <div>

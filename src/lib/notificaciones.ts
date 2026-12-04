@@ -2,6 +2,11 @@ import { supabase } from './supabase';
 import { getEmailsRuta } from './rutas';
 import { buscarUsuariosPorEmails } from './usuarios';
 import { formatearFechaCorta } from './fechas';
+import {
+  obtenerConfigToasts,
+  esTipoTlc,
+  type ConfigToasts,
+} from './notificacionesToast';
 
 export interface Notificacion {
   id: string;
@@ -56,10 +61,27 @@ export function esRolAdministrador(roles?: string[] | null): boolean {
 }
 
 // Regla centralizada de los avisos emergentes (toasts):
-// los administradores y los correos de la lista no reciben toasts,
-// pero sí conservan todas sus notificaciones en la campana.
-export function debeSilenciarToast(email?: string | null, roles?: string[] | null): boolean {
+// 1) Si el usuario tiene una preferencia guardada en Configuración →
+//    Notificaciones emergentes, esa preferencia manda.
+// 2) Si no tiene preferencia, se aplican las reglas del sistema: los
+//    administradores y los correos de la lista no reciben toasts.
+// En todos los casos las notificaciones siguen llegando a la campana.
+export function debeSilenciarToast(
+  email?: string | null,
+  roles?: string[] | null,
+  tipo?: string | null,
+  config?: ConfigToasts | null
+): boolean {
   const correo = (email || '').trim().toLowerCase();
+  const vigente = config ?? obtenerConfigToasts();
+  const preferencia = correo ? vigente[correo] : undefined;
+
+  if (preferencia) {
+    if (!preferencia.habilitadas) return true;
+    if (preferencia.soloTlc) return !esTipoTlc(tipo);
+    return false;
+  }
+
   if (correo && EMAILS_SIN_TOAST.includes(correo)) return true;
   return esRolAdministrador(roles);
 }

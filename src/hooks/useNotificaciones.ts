@@ -9,6 +9,12 @@ import {
   conexionDisponible,
   type Notificacion,
 } from '@/lib/notificaciones';
+import {
+  cargarConfigToasts,
+  obtenerConfigToasts,
+  EVENTO_CONFIG_TOAST,
+  type ConfigToasts,
+} from '@/lib/notificacionesToast';
 
 export interface ToastItem {
   clave: string;
@@ -46,8 +52,31 @@ export function useNotificaciones(usuarioId: string, email?: string, roles?: str
     rolesRef.current = roles || [];
   }, [roles]);
 
-  const suprimirToast = useCallback(() => {
-    return debeSilenciarToast(emailRef.current, rolesRef.current);
+  // Preferencias de avisos emergentes configuradas por un administrador.
+  const configToastRef = useRef<ConfigToasts>(obtenerConfigToasts());
+  useEffect(() => {
+    let activo = true;
+
+    const refrescar = async () => {
+      const config = await cargarConfigToasts(true);
+      if (activo) configToastRef.current = config;
+    };
+
+    void refrescar();
+
+    const alCambiarConfig = () => {
+      void refrescar();
+    };
+    window.addEventListener(EVENTO_CONFIG_TOAST, alCambiarConfig);
+
+    return () => {
+      activo = false;
+      window.removeEventListener(EVENTO_CONFIG_TOAST, alCambiarConfig);
+    };
+  }, []);
+
+  const suprimirToast = useCallback((tipo?: string) => {
+    return debeSilenciarToast(emailRef.current, rolesRef.current, tipo, configToastRef.current);
   }, []);
 
   const generarClave = (id: string) =>
@@ -74,10 +103,11 @@ export function useNotificaciones(usuarioId: string, email?: string, roles?: str
         const nuevas = data.filter((n) => !conocidosRef.current.has(n.id));
         if (nuevas.length > 0) {
           nuevas.forEach((n) => conocidosRef.current.add(n.id));
-          if (!suprimirToast()) {
+          const conAviso = nuevas.filter((n) => !suprimirToast(n.tipo));
+          if (conAviso.length > 0) {
             setToasts((prev) => [
               ...prev,
-              ...nuevas.map((n) => ({ clave: generarClave(n.id), notificacion: n })),
+              ...conAviso.map((n) => ({ clave: generarClave(n.id), notificacion: n })),
             ]);
           }
         }
@@ -205,7 +235,7 @@ export function useNotificaciones(usuarioId: string, email?: string, roles?: str
             if (!nueva.leida) {
               setNoLeidas((prev) => prev + 1);
             }
-            if (!suprimirToast()) {
+            if (!suprimirToast(nueva.tipo)) {
               setToasts((prev) => [
                 ...prev,
                 { clave: generarClave(nueva.id), notificacion: nueva },
