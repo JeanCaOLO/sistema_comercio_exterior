@@ -8,6 +8,18 @@ import {
 
 export type ModoSeleccionPeriodo = 'periodo' | 'rango' | 'fechas';
 
+/** Valor interno para agrupar las POs que no traen Ruta Logística en el Excel. */
+export const RUTA_SIN_DATO = '__SIN_RUTA__';
+
+export interface OpcionRuta {
+  ruta: string;
+  total: number;
+}
+
+export function etiquetaRuta(ruta: string): string {
+  return ruta === RUTA_SIN_DATO ? 'Sin ruta registrada' : ruta;
+}
+
 interface FiltroAsignacionProps {
   periodos: PeriodoCarga[];
   modo: ModoSeleccionPeriodo;
@@ -19,6 +31,9 @@ interface FiltroAsignacionProps {
   etiquetaSeleccion: string;
   mesesSeleccionados: number;
   diasSeleccionados: number;
+  rutas: OpcionRuta[];
+  ruta: string;
+  onCambiarRuta: (ruta: string) => void;
   onCambiarModo: (modo: ModoSeleccionPeriodo) => void;
   onSeleccionarPeriodo: (periodo: string) => void;
   onCambiarDesde: (periodo: string) => void;
@@ -43,6 +58,9 @@ export default function FiltroAsignacion({
   etiquetaSeleccion,
   mesesSeleccionados,
   diasSeleccionados,
+  rutas,
+  ruta,
+  onCambiarRuta,
   onCambiarModo,
   onSeleccionarPeriodo,
   onCambiarDesde,
@@ -58,6 +76,7 @@ export default function FiltroAsignacion({
   const sinFecha = periodos.find((p) => p.periodo === PERIODO_SIN_FECHA);
   const reales = periodos.filter((p) => p.periodo !== PERIODO_SIN_FECHA);
   const esSinFecha = modo === 'periodo' && periodo === PERIODO_SIN_FECHA;
+  const totalRutas = rutas.reduce((acc, r) => acc + r.total, 0);
 
   const claseSelect =
     'w-full px-3 py-2 text-sm border border-gray-300 rounded-md bg-white text-gray-800 focus:outline-none focus:ring-1 focus:ring-teal-500 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed appearance-none';
@@ -74,10 +93,10 @@ export default function FiltroAsignacion({
               <i className="ri-calendar-2-line"></i>
             </span>
             <div className="min-w-0">
-              <h2 className="text-sm font-semibold text-gray-900">Periodo de la asignación</h2>
+              <h2 className="text-sm font-semibold text-gray-900">Periodo y ruta de la asignación</h2>
               <p className="text-[11px] text-gray-500 mt-0.5">
                 Consulta un mes, el acumulado de varios meses o un rango de fechas exacto según la Fecha
-                Asignación Agente de Carga de cada PO.
+                Asignación Agente de Carga de cada PO, y acota el resultado a una ruta logística concreta.
               </p>
             </div>
 
@@ -257,6 +276,29 @@ export default function FiltroAsignacion({
               </>
             )}
 
+            <div className="min-w-0 w-full sm:w-[340px]">
+              <label className="block text-[10px] font-medium uppercase tracking-wide text-gray-500 mb-1">
+                Ruta logística
+              </label>
+              <div className="relative">
+                <select
+                  value={ruta}
+                  onChange={(e) => onCambiarRuta(e.target.value)}
+                  disabled={cargando || rutas.length === 0}
+                  className={`${claseSelect} pr-9`}
+                  title={ruta && ruta !== RUTA_SIN_DATO ? ruta : undefined}
+                >
+                  <option value="">Todas las rutas ({formatearEntero(totalRutas)} POs)</option>
+                  {rutas.map((r) => (
+                    <option key={r.ruta} value={r.ruta}>
+                      {etiquetaRuta(r.ruta)} · {formatearEntero(r.total)} POs
+                    </option>
+                  ))}
+                </select>
+                <i className="ri-arrow-down-s-line absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"></i>
+              </div>
+            </div>
+
             {cargando && (
               <span className="inline-flex items-center gap-1.5 text-[11px] text-gray-500 whitespace-nowrap pb-2">
                 <i className="ri-loader-4-line animate-spin"></i>Cargando detalle...
@@ -269,6 +311,25 @@ export default function FiltroAsignacion({
               <i className="ri-calendar-check-line text-gray-400"></i>
               Asignaciones del {formatearFechaCorta(minFecha)} al {formatearFechaCorta(maxFecha)}
             </p>
+          )}
+
+          {ruta && (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-teal-50 text-teal-800 text-[11px] font-medium max-w-full">
+                <i className="ri-route-line flex-shrink-0"></i>
+                <span className="truncate max-w-[420px]" title={etiquetaRuta(ruta)}>
+                  {etiquetaRuta(ruta)}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => onCambiarRuta('')}
+                disabled={cargando}
+                className="px-2.5 py-1 rounded-md border border-gray-300 text-[11px] font-medium text-gray-700 hover:bg-gray-50 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <i className="ri-close-line mr-1"></i>Quitar filtro
+              </button>
+            </div>
           )}
         </div>
 

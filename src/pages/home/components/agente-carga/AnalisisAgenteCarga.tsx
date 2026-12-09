@@ -29,7 +29,11 @@ import {
 } from '@/lib/agenteCargaPeriodos';
 import TarjetasResumen from './TarjetasResumen';
 import IndicadorSinProveedor from './IndicadorSinProveedor';
-import FiltroAsignacion, { type ModoSeleccionPeriodo } from './FiltroAsignacion';
+import FiltroAsignacion, {
+  RUTA_SIN_DATO,
+  type ModoSeleccionPeriodo,
+  type OpcionRuta,
+} from './FiltroAsignacion';
 import TablaAsignacion from './TablaAsignacion';
 import ComparacionCarga from './ComparacionCarga';
 import DistribucionCarga from './DistribucionCarga';
@@ -68,6 +72,7 @@ export default function AnalisisAgenteCarga({ usuario }: AnalisisAgenteCargaProp
   const [meta, setMeta] = useState<MetaCarga | null>(null);
   const [modalCarga, setModalCarga] = useState(false);
   const [incluirSinAsignar, setIncluirSinAsignar] = useState(false);
+  const [rutaFiltro, setRutaFiltro] = useState('');
   const [seleccion, setSeleccion] = useState<SeleccionDetalle | null>(null);
   const [comparativoFilas, setComparativoFilas] = useState<FilaComparativo[]>([]);
   const [metaComparativo, setMetaComparativo] = useState<MetaComparativo | null>(null);
@@ -204,14 +209,47 @@ export default function AnalisisAgenteCarga({ usuario }: AnalisisAgenteCargaProp
     setIncluirSinAsignar(false);
   }, [claveSeleccion]);
 
+  // Al cambiar de periodo se vuelve a excluir a las POs sin proveedor y se limpia la ruta.
+  useEffect(() => {
+    setIncluirSinAsignar(false);
+    setRutaFiltro('');
+  }, [claveSeleccion]);
+
+  const rutasDisponibles = useMemo<OpcionRuta[]>(() => {
+    const mapa = new Map<string, number>();
+    let sinRuta = 0;
+    pos.forEach((p) => {
+      const ruta = (p.rutaLogistica || '').trim();
+      if (!ruta) {
+        sinRuta += 1;
+        return;
+      }
+      mapa.set(ruta, (mapa.get(ruta) || 0) + 1);
+    });
+    const lista: OpcionRuta[] = Array.from(mapa.entries())
+      .map(([ruta, total]) => ({ ruta, total }))
+      .sort((a, b) => b.total - a.total || a.ruta.localeCompare(b.ruta));
+    if (sinRuta > 0) lista.push({ ruta: RUTA_SIN_DATO, total: sinRuta });
+    return lista;
+  }, [pos]);
+
+  const posFiltradas = useMemo(() => {
+    if (!rutaFiltro) return pos;
+    return pos.filter((p) => {
+      const ruta = (p.rutaLogistica || '').trim();
+      if (rutaFiltro === RUTA_SIN_DATO) return !ruta;
+      return ruta === rutaFiltro;
+    });
+  }, [pos, rutaFiltro]);
+
   const sinAsignar = useMemo(
-    () => pos.filter((p) => p.proveedorServicio === SIN_PROVEEDOR).length,
-    [pos]
+    () => posFiltradas.filter((p) => p.proveedorServicio === SIN_PROVEEDOR).length,
+    [posFiltradas]
   );
 
   const sinAsignarPorPais = useMemo(() => {
     const mapa = new Map<string, number>();
-    pos.forEach((p) => {
+    posFiltradas.forEach((p) => {
       if (p.proveedorServicio !== SIN_PROVEEDOR) return;
       mapa.set(p.paisDestino, (mapa.get(p.paisDestino) || 0) + 1);
     });
@@ -219,11 +257,11 @@ export default function AnalisisAgenteCarga({ usuario }: AnalisisAgenteCargaProp
       .filter((pais) => mapa.has(pais))
       .map((pais) => ({ pais: pais as string, cantidad: mapa.get(pais) || 0 }))
       .sort((a, b) => b.cantidad - a.cantidad);
-  }, [pos]);
+  }, [posFiltradas]);
 
   const posBase = useMemo(
-    () => (incluirSinAsignar ? pos : pos.filter((p) => p.proveedorServicio !== SIN_PROVEEDOR)),
-    [pos, incluirSinAsignar]
+    () => (incluirSinAsignar ? posFiltradas : posFiltradas.filter((p) => p.proveedorServicio !== SIN_PROVEEDOR)),
+    [posFiltradas, incluirSinAsignar]
   );
 
   const analisis = useMemo(
@@ -253,7 +291,7 @@ export default function AnalisisAgenteCarga({ usuario }: AnalisisAgenteCargaProp
   const detalle = useMemo(() => {
     if (!seleccion) return null;
     const { proveedorServicio, pais } = seleccion;
-    const universo = proveedorServicio === SIN_PROVEEDOR ? pos : posBase;
+    const universo = proveedorServicio === SIN_PROVEEDOR ? posFiltradas : posBase;
     const filtradas = universo.filter((p) => {
       const coincideProveedor = !proveedorServicio || p.proveedorServicio === proveedorServicio;
       const coincidePais = !pais || p.paisDestino === pais;
@@ -267,7 +305,7 @@ export default function AnalisisAgenteCarga({ usuario }: AnalisisAgenteCargaProp
       subtitulo: `${formatearEntero(filtradas.length)} POs · ${periodoLabel}`,
       pos: filtradas,
     };
-  }, [seleccion, pos, posBase, periodoLabel]);
+  }, [seleccion, posFiltradas, posBase, periodoLabel]);
 
   const abrirDetalle = (proveedorServicio: string, pais: string | null) => {
     setSeleccion({ proveedorServicio, pais });
@@ -322,6 +360,8 @@ export default function AnalisisAgenteCarga({ usuario }: AnalisisAgenteCargaProp
 
   const sinSeleccion =
     modo === 'fechas' ? !fechaDesde || !fechaHasta : clavesSeleccionadas.length === 0;
+
+  const sinResultadosPorRuta = Boolean(rutaFiltro) && posFiltradas.length === 0;
 
   const recargarTodo = async (preferido?: string) => {
     await cargarPeriodos(preferido);
@@ -430,13 +470,16 @@ export default function AnalisisAgenteCarga({ usuario }: AnalisisAgenteCargaProp
             etiquetaSeleccion={etiquetaSeleccion}
             mesesSeleccionados={clavesSeleccionadas.filter((c) => c !== PERIODO_SIN_FECHA).length}
             diasSeleccionados={diasSeleccionados}
+            rutas={rutasDisponibles}
+            ruta={rutaFiltro}
+            onCambiarRuta={setRutaFiltro}
             onCambiarModo={cambiarModo}
             onSeleccionarPeriodo={setPeriodo}
             onCambiarDesde={cambiarDesde}
             onCambiarHasta={cambiarHasta}
             onCambiarFechaDesde={cambiarFechaDesde}
             onCambiarFechaHasta={cambiarFechaHasta}
-            totalPos={pos.length}
+            totalPos={posFiltradas.length}
             totalHistorico={totalHistorico}
             minFecha={rangoFechas.min}
             maxFecha={rangoFechas.max}
@@ -458,22 +501,34 @@ export default function AnalisisAgenteCarga({ usuario }: AnalisisAgenteCargaProp
                   ? modo === 'fechas'
                     ? 'Elegí el rango de fechas a consultar'
                     : 'Elegí el rango de meses a consultar'
-                  : pos.length === 0
-                    ? `No hay detalle guardado para ${periodoLabel}`
-                    : 'Todas las POs del periodo están sin proveedor asignado'}
+                  : sinResultadosPorRuta
+                    ? 'No hay POs con esa ruta logística'
+                    : pos.length === 0
+                      ? `No hay detalle guardado para ${periodoLabel}`
+                      : 'Todas las POs del periodo están sin proveedor asignado'}
               </h2>
               <p className="text-sm text-gray-500 mt-1 max-w-lg mx-auto">
                 {sinSeleccion
                   ? modo === 'fechas'
                     ? 'Elegí la fecha de inicio y la fecha de fin para ver la asignación de esos días exactos.'
                     : 'En el modo rango elegí un mes de inicio y un mes de fin para ver el acumulado de la asignación.'
-                  : pos.length === 0
-                    ? modo === 'fechas'
-                      ? 'Ninguna PO tiene su Fecha Asignación dentro de esas fechas. Probá con otro rango o revisá la columna en el Excel.'
-                      : 'Elegí otro periodo en el selector o volvé a cargar el Excel para completar el detalle.'
-                    : 'Las POs del periodo no tienen Proveedor de Servicio. Podés incluirlas para ver la distribución por país destino.'}
+                  : sinResultadosPorRuta
+                    ? 'La ruta seleccionada no tiene POs en el periodo consultado. Quitá el filtro para ver todas las rutas.'
+                    : pos.length === 0
+                      ? modo === 'fechas'
+                        ? 'Ninguna PO tiene su Fecha Asignación dentro de esas fechas. Probá con otro rango o revisá la columna en el Excel.'
+                        : 'Elegí otro periodo en el selector o volvé a cargar el Excel para completar el detalle.'
+                      : 'Las POs del periodo no tienen Proveedor de Servicio. Podés incluirlas para ver la distribución por país destino.'}
               </p>
-              {pos.length > 0 && (
+              {sinResultadosPorRuta ? (
+                <button
+                  onClick={() => setRutaFiltro('')}
+                  className="mt-5 px-5 py-2.5 bg-teal-600 text-white rounded-lg text-sm font-medium hover:bg-teal-700 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <i className="ri-close-line mr-1.5"></i>Quitar filtro de ruta
+                </button>
+              ) : null}
+              {posFiltradas.length > 0 && (
                 <button
                   onClick={() => setIncluirSinAsignar(true)}
                   className="mt-5 px-5 py-2.5 bg-teal-600 text-white rounded-lg text-sm font-medium hover:bg-teal-700 transition-colors whitespace-nowrap cursor-pointer"
@@ -488,7 +543,7 @@ export default function AnalisisAgenteCarga({ usuario }: AnalisisAgenteCargaProp
 
               <IndicadorSinProveedor
                 sinAsignar={sinAsignar}
-                total={pos.length}
+                total={posFiltradas.length}
                 porPais={sinAsignarPorPais}
                 incluirSinAsignar={incluirSinAsignar}
                 onToggle={() => setIncluirSinAsignar((v) => !v)}
@@ -505,6 +560,17 @@ export default function AnalisisAgenteCarga({ usuario }: AnalisisAgenteCargaProp
                 onVerDetalle={abrirDetalle}
                 onCargarExcel={() => setModalCarga(true)}
               />
+
+              {rutaFiltro && (
+                <div className="bg-amber-50 border border-amber-200 rounded-xl px-5 py-3 flex items-start gap-2">
+                  <i className="ri-information-line text-amber-600 mt-0.5"></i>
+                  <p className="text-[11px] text-amber-800 leading-relaxed">
+                    Estás viendo solo las POs de la ruta <span className="font-semibold">{rutaFiltro === RUTA_SIN_DATO ? 'sin ruta registrada' : rutaFiltro}</span>.
+                    El periodo anterior se guarda agregado por proveedor y país, sin ruta, así que las diferencias del
+                    comparativo son orientativas.
+                  </p>
+                </div>
+              )}
 
               {modo === 'fechas' ? (
                 <ComparacionCarga
