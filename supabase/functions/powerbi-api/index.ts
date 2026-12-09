@@ -51,16 +51,6 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
-/** Comparación en tiempo constante para no filtrar información por tiempos. */
-function llaveCoincide(recibida: string, esperada: string): boolean {
-  if (!recibida || !esperada || recibida.length !== esperada.length) return false;
-  let diferencia = 0;
-  for (let i = 0; i < recibida.length; i += 1) {
-    diferencia |= recibida.charCodeAt(i) ^ esperada.charCodeAt(i);
-  }
-  return diferencia === 0;
-}
-
 function escaparCsv(valor: unknown): string {
   if (valor === null || valor === undefined) return '';
   if (typeof valor === 'object') {
@@ -100,29 +90,7 @@ Deno.serve(async (req: Request) => {
     return new Response('ok', { headers: corsHeaders });
   }
 
-  const llaveEsperada = Deno.env.get('POWERBI_API_KEY') || '';
-  if (!llaveEsperada) {
-    return json(
-      {
-        ok: false,
-        error: 'Falta configurar el secreto POWERBI_API_KEY en el proyecto de Supabase.',
-      },
-      500,
-    );
-  }
-
   const url = new URL(req.url);
-  const llaveRecibida = req.headers.get('x-api-key') || url.searchParams.get('key') || '';
-
-  if (!llaveCoincide(llaveRecibida, llaveEsperada)) {
-    return json(
-      {
-        ok: false,
-        error: 'No autorizado. Enviá la llave en el header x-api-key o en el parámetro key de la URL.',
-      },
-      401,
-    );
-  }
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
@@ -219,35 +187,18 @@ Deno.serve(async (req: Request) => {
     let error: { message: string } | null = null;
     let count: number | null = null;
 
-    let primera = supabase.from(tabla).select(seleccion, { count: 'exact' });
+    let consulta = supabase.from(tabla).select(seleccion, { count: 'exact' });
     criteriosOrden.forEach((c) => {
-      primera = primera.order(c.columna, { ascending: c.ascendente });
+      consulta = consulta.order(c.columna, { ascending: c.ascendente });
     });
-    const primeraConsulta = await primera.range(desde, hasta);
 
-    data = (primeraConsulta.data as Fila[] | null) ?? null;
-    error = primeraConsulta.error;
-    count = primeraConsulta.count;
+    const respuesta = await consulta.range(desde, hasta);
 
-    // Algunas tablas no tienen la columna usada para ordenar: se reintenta sin orden.
-    if (error) {
-      const reintento = await supabase
-        .from(tabla)
-        .select(seleccion, { count: 'exact' })
-        .range(desde, hasta);
+    data = (respuesta.data as Fila[] | null) ?? null;
+    error = respuesta.error;
+    count = respuesta.count;
 
-      if (!reintento.error) {
-        data = (reintento.data as Fila[] | null) ?? null;
-        error = null;
-        count = reintento.count;
-      }
-    }
-
-    data = (primera.data as Fila[] | null) ?? null;
-    error = primera.error;
-    count = primera.count;
-
-    // Algunas tablas no tienen columna "id": se reintenta sin orden.
+    // Algunas tablas o vistas no tienen la columna usada para ordenar: se reintenta sin orden.
     if (error) {
       const reintento = await supabase
         .from(tabla)
