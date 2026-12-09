@@ -1,3 +1,4 @@
+import MultiSelectFiltro from '@/pages/home/components/MultiSelectFiltro';
 import { formatearEntero } from '@/lib/agenteCarga';
 import {
   PERIODO_SIN_FECHA,
@@ -32,8 +33,8 @@ interface FiltroAsignacionProps {
   mesesSeleccionados: number;
   diasSeleccionados: number;
   rutas: OpcionRuta[];
-  ruta: string;
-  onCambiarRuta: (ruta: string) => void;
+  rutasSeleccionadas: string[];
+  onCambiarRutas: (rutas: string[]) => void;
   onCambiarModo: (modo: ModoSeleccionPeriodo) => void;
   onSeleccionarPeriodo: (periodo: string) => void;
   onCambiarDesde: (periodo: string) => void;
@@ -59,8 +60,8 @@ export default function FiltroAsignacion({
   mesesSeleccionados,
   diasSeleccionados,
   rutas,
-  ruta,
-  onCambiarRuta,
+  rutasSeleccionadas,
+  onCambiarRutas,
   onCambiarModo,
   onSeleccionarPeriodo,
   onCambiarDesde,
@@ -280,23 +281,22 @@ export default function FiltroAsignacion({
               <label className="block text-[10px] font-medium uppercase tracking-wide text-gray-500 mb-1">
                 Ruta logística
               </label>
-              <div className="relative">
-                <select
-                  value={ruta}
-                  onChange={(e) => onCambiarRuta(e.target.value)}
-                  disabled={cargando || rutas.length === 0}
-                  className={`${claseSelect} pr-9`}
-                  title={ruta && ruta !== RUTA_SIN_DATO ? ruta : undefined}
-                >
-                  <option value="">Todas las rutas ({formatearEntero(totalRutas)} POs)</option>
-                  {rutas.map((r) => (
-                    <option key={r.ruta} value={r.ruta}>
-                      {etiquetaRuta(r.ruta)} · {formatearEntero(r.total)} POs
-                    </option>
-                  ))}
-                </select>
-                <i className="ri-arrow-down-s-line absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"></i>
-              </div>
+              {rutas.length === 0 ? (
+                <div className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md bg-gray-50 text-gray-400">
+                  Sin rutas en el periodo
+                </div>
+              ) : (
+                <MultiSelectFiltro
+                  opciones={rutas.map((r) => ({
+                    value: r.ruta,
+                    label: `${etiquetaRuta(r.ruta)} · ${formatearEntero(r.total)} POs`,
+                  }))}
+                  seleccionados={rutasSeleccionadas}
+                  onChange={onCambiarRutas}
+                  placeholder={`Todas las rutas (${formatearEntero(totalRutas)} POs)`}
+                  icono="ri-route-line"
+                />
+              )}
             </div>
 
             {cargando && (
@@ -313,21 +313,35 @@ export default function FiltroAsignacion({
             </p>
           )}
 
-          {ruta && (
+          {rutasSeleccionadas.length > 0 && (
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-teal-50 text-teal-800 text-[11px] font-medium max-w-full">
-                <i className="ri-route-line flex-shrink-0"></i>
-                <span className="truncate max-w-[420px]" title={etiquetaRuta(ruta)}>
-                  {etiquetaRuta(ruta)}
+              {rutasSeleccionadas.map((ruta) => (
+                <span
+                  key={ruta}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-teal-50 text-teal-800 text-[11px] font-medium max-w-full"
+                >
+                  <i className="ri-route-line flex-shrink-0"></i>
+                  <span className="truncate max-w-[320px]" title={etiquetaRuta(ruta)}>
+                    {etiquetaRuta(ruta)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onCambiarRutas(rutasSeleccionadas.filter((r) => r !== ruta))}
+                    disabled={cargando}
+                    className="w-4 h-4 flex items-center justify-center rounded-full hover:bg-teal-100 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    title="Quitar esta ruta"
+                  >
+                    <i className="ri-close-line text-[11px]"></i>
+                  </button>
                 </span>
-              </span>
+              ))}
               <button
                 type="button"
-                onClick={() => onCambiarRuta('')}
+                onClick={() => onCambiarRutas([])}
                 disabled={cargando}
                 className="px-2.5 py-1 rounded-md border border-gray-300 text-[11px] font-medium text-gray-700 hover:bg-gray-50 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                <i className="ri-close-line mr-1"></i>Quitar filtro
+                <i className="ri-close-line mr-1"></i>Quitar todas
               </button>
             </div>
           )}

@@ -72,7 +72,7 @@ export default function AnalisisAgenteCarga({ usuario }: AnalisisAgenteCargaProp
   const [meta, setMeta] = useState<MetaCarga | null>(null);
   const [modalCarga, setModalCarga] = useState(false);
   const [incluirSinAsignar, setIncluirSinAsignar] = useState(false);
-  const [rutaFiltro, setRutaFiltro] = useState('');
+  const [rutasFiltro, setRutasFiltro] = useState<string[]>([]);
   const [seleccion, setSeleccion] = useState<SeleccionDetalle | null>(null);
   const [comparativoFilas, setComparativoFilas] = useState<FilaComparativo[]>([]);
   const [metaComparativo, setMetaComparativo] = useState<MetaComparativo | null>(null);
@@ -209,10 +209,10 @@ export default function AnalisisAgenteCarga({ usuario }: AnalisisAgenteCargaProp
     setIncluirSinAsignar(false);
   }, [claveSeleccion]);
 
-  // Al cambiar de periodo se vuelve a excluir a las POs sin proveedor y se limpia la ruta.
+  // Al cambiar de periodo se vuelve a excluir a las POs sin proveedor y se limpian las rutas.
   useEffect(() => {
     setIncluirSinAsignar(false);
-    setRutaFiltro('');
+    setRutasFiltro([]);
   }, [claveSeleccion]);
 
   const rutasDisponibles = useMemo<OpcionRuta[]>(() => {
@@ -234,13 +234,15 @@ export default function AnalisisAgenteCarga({ usuario }: AnalisisAgenteCargaProp
   }, [pos]);
 
   const posFiltradas = useMemo(() => {
-    if (!rutaFiltro) return pos;
+    if (rutasFiltro.length === 0) return pos;
+    const seleccion = new Set(rutasFiltro);
+    const incluyeSinRuta = seleccion.has(RUTA_SIN_DATO);
     return pos.filter((p) => {
       const ruta = (p.rutaLogistica || '').trim();
-      if (rutaFiltro === RUTA_SIN_DATO) return !ruta;
-      return ruta === rutaFiltro;
+      if (!ruta) return incluyeSinRuta;
+      return seleccion.has(ruta);
     });
-  }, [pos, rutaFiltro]);
+  }, [pos, rutasFiltro]);
 
   const sinAsignar = useMemo(
     () => posFiltradas.filter((p) => p.proveedorServicio === SIN_PROVEEDOR).length,
@@ -361,7 +363,7 @@ export default function AnalisisAgenteCarga({ usuario }: AnalisisAgenteCargaProp
   const sinSeleccion =
     modo === 'fechas' ? !fechaDesde || !fechaHasta : clavesSeleccionadas.length === 0;
 
-  const sinResultadosPorRuta = Boolean(rutaFiltro) && posFiltradas.length === 0;
+  const sinResultadosPorRuta = rutasFiltro.length > 0 && posFiltradas.length === 0;
 
   const recargarTodo = async (preferido?: string) => {
     await cargarPeriodos(preferido);
@@ -471,8 +473,8 @@ export default function AnalisisAgenteCarga({ usuario }: AnalisisAgenteCargaProp
             mesesSeleccionados={clavesSeleccionadas.filter((c) => c !== PERIODO_SIN_FECHA).length}
             diasSeleccionados={diasSeleccionados}
             rutas={rutasDisponibles}
-            ruta={rutaFiltro}
-            onCambiarRuta={setRutaFiltro}
+            rutasSeleccionadas={rutasFiltro}
+            onCambiarRutas={setRutasFiltro}
             onCambiarModo={cambiarModo}
             onSeleccionarPeriodo={setPeriodo}
             onCambiarDesde={cambiarDesde}
@@ -522,7 +524,7 @@ export default function AnalisisAgenteCarga({ usuario }: AnalisisAgenteCargaProp
               </p>
               {sinResultadosPorRuta ? (
                 <button
-                  onClick={() => setRutaFiltro('')}
+                  onClick={() => setRutasFiltro([])}
                   className="mt-5 px-5 py-2.5 bg-teal-600 text-white rounded-lg text-sm font-medium hover:bg-teal-700 transition-colors whitespace-nowrap cursor-pointer"
                 >
                   <i className="ri-close-line mr-1.5"></i>Quitar filtro de ruta
@@ -561,11 +563,16 @@ export default function AnalisisAgenteCarga({ usuario }: AnalisisAgenteCargaProp
                 onCargarExcel={() => setModalCarga(true)}
               />
 
-              {rutaFiltro && (
+              {rutasFiltro.length > 0 && (
                 <div className="bg-amber-50 border border-amber-200 rounded-xl px-5 py-3 flex items-start gap-2">
                   <i className="ri-information-line text-amber-600 mt-0.5"></i>
                   <p className="text-[11px] text-amber-800 leading-relaxed">
-                    Estás viendo solo las POs de la ruta <span className="font-semibold">{rutaFiltro === RUTA_SIN_DATO ? 'sin ruta registrada' : rutaFiltro}</span>.
+                    Estás viendo solo las POs de {rutasFiltro.length === 1 ? 'la ruta' : `las ${rutasFiltro.length} rutas`}{' '}
+                    <span className="font-semibold">
+                      {rutasFiltro
+                        .map((r) => (r === RUTA_SIN_DATO ? 'sin ruta registrada' : r))
+                        .join(', ')}
+                    </span>.
                     El periodo anterior se guarda agregado por proveedor y país, sin ruta, así que las diferencias del
                     comparativo son orientativas.
                   </p>
