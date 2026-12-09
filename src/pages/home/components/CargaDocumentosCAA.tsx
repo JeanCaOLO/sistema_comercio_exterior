@@ -278,15 +278,16 @@ export default function CargaDocumentosCAA() {
         if (usuarioData) nombreUsuario = usuarioData.nombre;
       }
 
-      // Subir archivos a Storage (en paralelo para no subirlos de a uno)
-      const entradasDocumentos: DocEntry[] = (await Promise.all(
-        files.map(async (item) => {
-          const url = await subirDocumento(item.file, { carpeta: 'caa' });
-          if (!url) return null;
-          const tipo = item.esFactura ? 'factura' : item.esPackingList ? 'packing_list' : null;
-          return { url, tipo } as DocEntry;
-        })
-      )).filter((e): e is DocEntry => e !== null);
+      // Subir archivos a Storage de a UNO. En paralelo se saturan las conexiones
+      // del navegador y la verificación de la subida nunca puede completarse.
+      const entradasDocumentos: DocEntry[] = [];
+      for (const item of files) {
+        // eslint-disable-next-line no-await-in-loop
+        const url = await subirDocumento(item.file, { carpeta: 'caa' });
+        if (!url) continue;
+        const tipo = item.esFactura ? 'factura' : item.esPackingList ? 'packing_list' : null;
+        entradasDocumentos.push({ url, tipo } as DocEntry);
+      }
 
       // Guardar en Documentación — NO se crea ticket aún
       const ahora = new Date().toISOString();

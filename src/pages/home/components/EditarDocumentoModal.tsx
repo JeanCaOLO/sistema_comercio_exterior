@@ -287,14 +287,14 @@ export default function EditarDocumentoModal({ isOpen, onClose, registro, onSave
         if (usuarioData) nombreUsuario = usuarioData.nombre;
       }
 
-      // Subir nuevos archivos (en paralelo para no subirlos de a uno)
-      const nuevasEntradas: DocEntry[] = (await Promise.all(
-        nuevosArchivos.map(async (item) => {
-          const url = await subirDocumento(item.file, { carpeta: 'caa' });
-          if (!url) return null;
-          return { url, tipo: item.tipo } as DocEntry;
-        })
-      )).filter((e): e is DocEntry => e !== null);
+      // Subir nuevos archivos de a UNO para no saturar las conexiones del navegador
+      const nuevasEntradas: DocEntry[] = [];
+      for (const item of nuevosArchivos) {
+        // eslint-disable-next-line no-await-in-loop
+        const url = await subirDocumento(item.file, { carpeta: 'caa' });
+        if (!url) continue;
+        nuevasEntradas.push({ url, tipo: item.tipo } as DocEntry);
+      }
 
       // Construir array final de documentos (formato retrocompatible: string u objeto { url, tipo })
       const documentosFinales: DocEntry[] = [...documentosActuales, ...nuevasEntradas];

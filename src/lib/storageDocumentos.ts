@@ -4,14 +4,23 @@
 // Diagnóstico medido en producción:
 //   - El archivo SÍ se escribe en el bucket en menos de 1 segundo.
 //   - Pero la respuesta HTTP de la subida nunca regresa: el gateway la corta a
-//     los 60 s con una página HTML de 504. Antes se leía como JSON y reventaba
-//     con "Unexpected token '<'".
-//   - La lectura pública del archivo responde en ~0.5 s.
+//     los 60 s con una página HTML de 504.
 //
-// Conclusión: no hay que esperar la respuesta de la subida. Se lanza la subida y
-// en paralelo se consulta la URL pública del archivo; en cuanto aparece, la
-// carga se da por buena (normalmente en 1-3 s) y se cancela la petición que
-// quedó colgada para liberar la conexión del navegador.
+// Por eso se lanza la subida y, en paralelo, se consulta la URL pública del
+// archivo; en cuanto aparece, la carga se da por buena y se aborta la petición
+// que quedó colgada para liberar la conexión del navegador.
+//
+// PROBLEMA REAL DETECTADO (carga de varios documentos):
+// El navegador solo permite ~6 conexiones simultáneas por dominio, y las
+// funciones de Raga, la base de datos y Storage viven todas en
+// <proyecto>.supabase.co. Al subir 3, 4 o más archivos en paralelo, las
+// peticiones que quedan colgadas ocupan todos los canales disponibles, así que
+// las consultas de verificación (y las siguientes subidas) ya no pueden salir.
+// El resultado era el mensaje "no se pudo confirmar la subida" aunque algunos
+// archivos sí habían llegado al bucket.
+//
+// Solución: subir de a un archivo por vez, verificar con tiempo límite corto y
+// reintentar automáticamente con una ruta nueva si algo falla.
 
 import { supabase } from '@/lib/supabase';
 
@@ -21,11 +30,13 @@ const SUPABASE_URL = import.meta.env.VITE_PUBLIC_SUPABASE_URL as string;
 const SUPABASE_ANON_KEY = import.meta.env.VITE_PUBLIC_SUPABASE_ANON_KEY as string;
 
 /** Cada cuánto se consulta si el archivo ya apareció. */
-const MS_ENTRE_CONSULTAS = 500;
-/** Tiempo máximo total esperando a que el archivo aparezca. */
-const MS_ESPERA_MAXIMA = 45000;
-/** Margen extra cuando la subida devolvió un error explícito. */
-const CONSULTAS_TRAS_ERROR = 8;
+const MS_ENTRE_CONSULTAS = 400;
+/** Tiempo máximo por intento esperando a que el archivo aparezca. */
+const MS_ESPERA_POR_INTENTO = 20000;
+/** Tiempo máximo de cada consulta de verificación (HEAD / listado). */
+const MS_TIMEOUT_VERIFICACION = 5000;
+/** Intentos totales por archivo antes de darse por vencido. */
+const INTENTOS = 3;
 
 /** Limpia el nombre del archivo para que sea seguro en Storage. */
 export const sanitizarNombreArchivo = (name: string): string => {
@@ -57,31 +68,60 @@ const esperar = (ms: number): Promise<void> =>
     setTimeout(resolve, ms);
   });
 
-const archivoExiste = async (url: string): Promise<boolean> => {
+/** Ejecuta una promesa con tiempo límite; si vence, resuelve con el valor de respaldo. */
+const conTiempoLimite = async <T,>(promesa: Promise<T>, ms: number, respaldo: T): Promise<T> => {
+  let temporizador: ReturnType<typeof setTimeout> | undefined;
+  const limite = new Promise<T>((resolve) => {
+    temporizador = setTimeout(() => resolve(respaldo), ms);
+  });
   try {
-    const respuesta = await fetch(url, { method: 'HEAD', cache: 'no-store' });
-    return respuesta.ok;
+    return await Promise.race([promesa, limite]);
   } catch {
-    return false;
+    return respaldo;
+  } finally {
+    if (temporizador) clearTimeout(temporizador);
   }
 };
 
-/** Segunda comprobación por listado, por si el HEAD público no responde bien. */
+/** Consulta la URL pública (HEAD). Única fuente fiable cuando el bucket es público. */
+const archivoExiste = async (url: string): Promise<boolean> => {
+  const consulta = (async () => {
+    try {
+      const respuesta = await fetch(url, { method: 'HEAD', cache: 'no-store' });
+      return respuesta.ok;
+    } catch {
+      return false;
+    }
+  })();
+  return conTiempoLimite(consulta, MS_TIMEOUT_VERIFICACION, false);
+};
+
+/** Comprobación alternativa por listado, por si el HEAD público no responde bien. */
 const estaEnListado = async (ruta: string): Promise<boolean> => {
   const corte = ruta.lastIndexOf('/');
   if (corte < 0) return false;
   const carpeta = ruta.substring(0, corte);
   const nombre = ruta.substring(corte + 1);
 
-  try {
-    const { data } = await supabase.storage.from(BUCKET_DOCUMENTOS).list(carpeta, {
-      limit: 100,
-      search: nombre,
-    });
-    return (data || []).some((item) => item.name === nombre);
-  } catch {
-    return false;
-  }
+  const consulta = (async () => {
+    try {
+      const { data } = await supabase.storage.from(BUCKET_DOCUMENTOS).list(carpeta, {
+        limit: 100,
+        search: nombre,
+      });
+      return (data || []).some((item) => item.name === nombre);
+    } catch {
+      return false;
+    }
+  })();
+
+  return conTiempoLimite(consulta, MS_TIMEOUT_VERIFICACION, false);
+};
+
+/** Una verificación doble y barata: primero HEAD, luego listado. */
+const confirmarArchivo = async (urlPublica: string, ruta: string): Promise<boolean> => {
+  if (await archivoExiste(urlPublica)) return true;
+  return estaEnListado(ruta);
 };
 
 const leerToken = async (): Promise<string> => {
@@ -134,29 +174,21 @@ const enviarArchivo = async (
   } catch {
     mensaje = `HTTP ${respuesta.status}`;
   }
-  return { ok: false, mensaje };
+  return { ok: false, mensaje, status: respuesta.status } as ResultadoPeticion & { status: number };
 };
-
 
 export interface OpcionesSubida {
   /** Carpeta destino dentro del bucket (por defecto "caa"). */
   carpeta?: string;
 }
 
-/**
- * Sube un archivo y devuelve su URL pública.
- * Resuelve en cuanto el archivo aparece en el bucket (normalmente 1-3 s).
- */
-export async function subirDocumento(
-  file: File,
-  opciones: OpcionesSubida = {}
-): Promise<string> {
-  const carpeta = (opciones.carpeta || 'caa').replace(/^\/+|\/+$/g, '');
-  const ruta = `${carpeta}/${nuevoId()}/${Date.now()}_${sanitizarNombreArchivo(file.name)}`;
+const construirRuta = (carpeta: string, file: File): string =>
+  `${carpeta}/${nuevoId()}/${Date.now()}_${sanitizarNombreArchivo(file.name)}`;
 
+/** Un intento completo de subida: lanza la petición y verifica que el archivo exista. */
+const intentarSubida = async (ruta: string, file: File): Promise<string> => {
   const { data: urlData } = supabase.storage.from(BUCKET_DOCUMENTOS).getPublicUrl(ruta);
   const urlPublica = urlData?.publicUrl || '';
-
   if (!urlPublica) {
     throw new Error(`No se pudo preparar la subida de "${file.name}".`);
   }
@@ -180,33 +212,34 @@ export async function subirDocumento(
     });
 
   const inicio = Date.now();
-  let consultasTrasError = 0;
+  let verificado = false;
 
-  while (Date.now() - inicio < MS_ESPERA_MAXIMA) {
-    if (await archivoExiste(urlPublica)) {
-      control.abort();
-      return urlPublica;
+  while (Date.now() - inicio < MS_ESPERA_POR_INTENTO) {
+    // Verificamos siempre: es más fiable que la respuesta de la propia subida.
+    if (await confirmarArchivo(urlPublica, ruta)) {
+      verificado = true;
+      break;
     }
 
     if (peticionExitosa) {
-      // La subida respondió bien: damos un instante a que se propague.
-      control.abort();
-      return urlPublica;
+      // La subida respondió bien: damos un instante para que se propague.
+      await esperar(MS_ENTRE_CONSULTAS);
+      verificado = true;
+      break;
     }
 
-    if (peticionTerminada && mensajeError) {
-      consultasTrasError += 1;
-      if (consultasTrasError >= CONSULTAS_TRAS_ERROR) break;
-    }
+    if (peticionTerminada && mensajeError) break;
 
     await esperar(MS_ENTRE_CONSULTAS);
   }
 
+  // Liberamos el canal del navegador pase lo que pase.
   control.abort();
 
-  // Últimas comprobaciones antes de rendirse.
-  if (await archivoExiste(urlPublica)) return urlPublica;
-  if (await estaEnListado(ruta)) return urlPublica;
+  if (verificado) return urlPublica;
+
+  // Última comprobación antes de rendir el intento.
+  if (await confirmarArchivo(urlPublica, ruta)) return urlPublica;
 
   if (mensajeError.toLowerCase().includes('bucket')) {
     throw new Error(
@@ -215,22 +248,73 @@ export async function subirDocumento(
   }
 
   const detalle = limpiarMensaje(mensajeError);
-
   if (detalle) {
-    throw new Error(`Error subiendo "${file.name}": ${detalle}`);
+    const error = new Error(detalle);
+    (error as Error & { detalleReal?: string }).detalleReal = detalle;
+    throw error;
+  }
+
+  throw new Error('sin-confirmacion');
+};
+
+/**
+ * Sube un archivo y devuelve su URL pública.
+ * Reintenta automáticamente con una ruta nueva si el primer intento no se confirma.
+ */
+export async function subirDocumento(
+  file: File,
+  opciones: OpcionesSubida = {}
+): Promise<string> {
+  const carpeta = (opciones.carpeta || 'caa').replace(/^\/+|\/+$/g, '');
+  let ultimoDetalle = '';
+
+  for (let intento = 1; intento <= INTENTOS; intento += 1) {
+    const ruta = construirRuta(carpeta, file);
+    try {
+      return await intentarSubida(ruta, file);
+    } catch (error: unknown) {
+      const texto = error instanceof Error ? error.message : String(error);
+
+      // Errores definitivos: no tiene sentido reintentar.
+      if (texto.toLowerCase().includes('bucket') || texto.includes('no está configurado')) {
+        throw error instanceof Error ? error : new Error(texto);
+      }
+      if (texto.toLowerCase().includes('demasiado grande') || texto.toLowerCase().includes('too large')) {
+        throw new Error(`"${file.name}" excede el tamaño máximo permitido por el almacenamiento.`);
+      }
+
+      ultimoDetalle = texto === 'sin-confirmacion' ? '' : texto.slice(0, 200);
+
+      // Pequeña pausa antes de reintentar, para que el servicio se recupere.
+      if (intento < INTENTOS) await esperar(1200 * intento);
+    }
+  }
+
+  if (ultimoDetalle) {
+    throw new Error(`Error subiendo "${file.name}": ${ultimoDetalle}`);
   }
 
   throw new Error(
-    `No se pudo confirmar la subida de "${file.name}". El servicio de archivos está respondiendo lento; espera unos segundos y vuelve a intentar.`
+    `No se pudo completar la subida de "${file.name}". El servicio de archivos está respondiendo lento; ` +
+      `espera unos segundos y vuelve a intentar.`
   );
 }
 
-/** Sube varios archivos en paralelo y devuelve las URLs en el mismo orden. */
+/**
+ * Sube varios archivos y devuelve las URLs en el mismo orden.
+ * Se hace de a uno: en paralelo se saturan las conexiones del navegador y
+ * algunas subidas nunca llegan a salir (era la causa del error de confirmación).
+ */
 export async function subirDocumentos(
   files: File[],
   opciones: OpcionesSubida = {}
 ): Promise<string[]> {
-  return Promise.all(files.map((file) => subirDocumento(file, opciones)));
+  const urls: string[] = [];
+  for (const file of files) {
+    // eslint-disable-next-line no-await-in-loop
+    urls.push(await subirDocumento(file, opciones));
+  }
+  return urls;
 }
 
 const esErrorDeServicio = (mensaje: string): boolean => {
