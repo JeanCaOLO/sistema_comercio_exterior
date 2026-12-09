@@ -10,6 +10,48 @@ interface ConfiguracionProps {
   onPermisosActualizados?: (matriz: Record<string, string[]>) => void;
 }
 
+// La respuesta de una función de Supabase con error no trae el mensaje del
+// servidor en `message`, sino en el cuerpo de la respuesta. Este ayudante
+// recupera ese texto para mostrar la causa real al usuario.
+async function describirErrorFuncion(error: unknown): Promise<string> {
+  const contexto = (error as { context?: Response })?.context;
+
+  if (contexto && typeof contexto.json === 'function') {
+    try {
+      const cuerpo = await contexto.clone().json();
+      const mensaje =
+        (cuerpo as any)?.error ??
+        (cuerpo as any)?.message ??
+        (cuerpo as any)?.meta?.message;
+      if (typeof mensaje === 'string' && mensaje.trim()) return mensaje;
+    } catch {
+      // Si no es JSON, probamos como texto plano más abajo.
+    }
+
+    try {
+      const texto = await contexto.clone().text();
+      if (texto && texto.trim()) return texto.trim();
+    } catch {
+      // Sin cuerpo legible.
+    }
+  }
+
+  const nombreError = (error as { name?: string })?.name ?? '';
+  if (nombreError === 'FunctionsFetchError') {
+    return 'No se pudo conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.';
+  }
+
+  const mensaje = (error as { message?: string })?.message;
+  if (mensaje && mensaje.trim()) {
+    if (/failed to send a request|failed to fetch|networkerror|load failed/i.test(mensaje)) {
+      return 'No se pudo conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.';
+    }
+    return mensaje.trim();
+  }
+
+  return 'No se pudo completar la operación';
+}
+
 export default function Configuracion({ onPermisosActualizados }: ConfiguracionProps) {
   const [activeTab, setActiveTab] = useState('usuarios');
   const [usuarios, setUsuarios] = useState<any[]>([]);
@@ -25,6 +67,8 @@ export default function Configuracion({ onPermisosActualizados }: ConfiguracionP
     estado: 'Activo'
   });
   const { perfil } = useAuth();
+  const [errorUsuario, setErrorUsuario] = useState('');
+  const [creandoUsuario, setCreandoUsuario] = useState(false);
 
   // Estados para notificaciones de Arribo de Carga
   const [correosNotificacion, setCorreosNotificacion] = useState<string[]>([]);
@@ -462,6 +506,18 @@ export default function Configuracion({ onPermisosActualizados }: ConfiguracionP
     }
   };
 
+  // Convierte nombres o ids de rol al id interno del formulario.
+  const rolesAIds = (valores: string[]): string[] =>
+    valores
+      .map((valor) => {
+        const v = valor.trim().toLowerCase();
+        const porId = rolesDisponibles.find((r) => r.id === v);
+        if (porId) return porId.id;
+        const porNombre = rolesDisponibles.find((r) => r.nombre.toLowerCase() === v);
+        return porNombre ? porNombre.id : null;
+      })
+      .filter((v): v is string => Boolean(v));
+
   const toggleRole = (roleId: string) => {
     setFormData(prev => {
       const roles = prev.roles.includes(roleId)
@@ -479,8 +535,14 @@ export default function Configuracion({ onPermisosActualizados }: ConfiguracionP
       return;
     }
 
+    setErrorUsuario('');
+
     try {
       const rolesString = formData.roles.join(',');
+      const nombresRolesSel = formData.roles
+        .map((roleId) => rolesDisponibles.find((r) => r.id === roleId)?.nombre)
+        .filter((nombre): nombre is string => Boolean(nombre));
+      const rolesParaGuardar = nombresRolesSel.length > 0 ? nombresRolesSel.join(',') : rolesString;
 
       if (editingUser) {
         // Actualizar usuario existente
@@ -488,7 +550,7 @@ export default function Configuracion({ onPermisosActualizados }: ConfiguracionP
           .from('usuarios')
           .update({
             nombre: formData.nombre,
-            rol: rolesString,
+            rol: rolesParaGuardar,
             departamento: formData.departamento,
             estado: formData.estado
           })
@@ -525,51 +587,55 @@ export default function Configuracion({ onPermisosActualizados }: ConfiguracionP
           return;
         }
 
-        // Crear usuario en Auth
-        const { data: authData, error: authError } = await supabase.auth.admin.createUser({
-          email: formData.email,
-          password: formData.password,
-          email_confirm: true,
-          user_metadata: {
-            nombre: formData.nombre,
-            rol: rolesString,
-          }
-        });
+        // El backend crea la cuenta de acceso, el perfil y los roles de una sola
+        // vez. Así no dependemos de los permisos del navegador ni de dos pasos.
+        setCreandoUsuario(true);
 
-        if (authError) throw authError;
-
-        // Crear perfil en tabla usuarios
-        if (authData.user) {
-          const { error: perfilError } = await supabase
-            .from('usuarios')
-            .insert([{
-              id: authData.user.id,
+        const { data: respuestaCreacion, error: errorCreacion } = await supabase.functions.invoke(
+          'admin-usuarios',
+          {
+            body: {
+              accion: 'crear',
+              email: formData.email.trim().toLowerCase(),
+              password: formData.password,
               nombre: formData.nombre,
-              email: formData.email,
-              rol: rolesString,
+              rol: rolesParaGuardar,
+              roles: nombresRolesSel,
               departamento: formData.departamento,
-              estado: formData.estado
-            }]);
-
-          if (perfilError) throw perfilError;
-
-          // Insertar en usuario_roles
-          const { data: rolesData } = await supabase.from('roles').select('id, nombre');
-          const rolMap: Record<string, string> = {};
-          (rolesData || []).forEach((r: any) => { rolMap[r.nombre] = r.id; });
-
-          const insertsConId = formData.roles
-            .map(roleId => {
-              const roleNombre = rolesDisponibles.find(r => r.id === roleId)?.nombre;
-              return roleNombre && rolMap[roleNombre]
-                ? { usuario_id: authData.user.id, rol_id: rolMap[roleNombre] }
-                : null;
-            })
-            .filter(Boolean);
-
-          if (insertsConId.length > 0) {
-            await supabase.from('usuario_roles').insert(insertsConId);
+              estado: formData.estado,
+            },
           }
+        );
+
+        if (errorCreacion) {
+          throw new Error(await describirErrorFuncion(errorCreacion));
+        }
+        if (respuestaCreacion?.error) {
+          throw new Error(respuestaCreacion.error);
+        }
+        if (!respuestaCreacion?.id) {
+          throw new Error('El servidor no devolvió el identificador del nuevo usuario');
+        }
+        if (respuestaCreacion?.advertencia) {
+          console.warn('Aviso al crear usuario:', respuestaCreacion.advertencia);
+        }
+
+        // Comprobamos que el perfil realmente quedó guardado.
+        const { data: perfilCreado, error: errorVerificacion } = await supabase
+          .from('usuarios')
+          .select('id')
+          .eq('id', respuestaCreacion.id)
+          .maybeSingle();
+
+        if (errorVerificacion) {
+          throw new Error(
+            `La cuenta se creó, pero no se pudo verificar el perfil: ${errorVerificacion.message}`
+          );
+        }
+        if (!perfilCreado) {
+          throw new Error(
+            'La cuenta de acceso se creó, pero el perfil no quedó guardado. Vuelve a intentarlo con el mismo correo: el sistema reutilizará esa cuenta.'
+          );
         }
       }
 
@@ -586,12 +652,15 @@ export default function Configuracion({ onPermisosActualizados }: ConfiguracionP
       cargarUsuarios();
     } catch (error: any) {
       console.error('Error al guardar usuario:', error);
-      alert('Error al guardar usuario: ' + error.message);
+      setErrorUsuario(error?.message || 'No se pudo guardar el usuario');
+    } finally {
+      setCreandoUsuario(false);
     }
   };
 
   const handleEdit = async (usuario: any) => {
     setEditingUser(usuario);
+    setErrorUsuario('');
     
     // Obtener roles desde usuario_roles (nueva estructura)
     let rolesArray: string[] = [];
@@ -616,11 +685,10 @@ export default function Configuracion({ onPermisosActualizados }: ConfiguracionP
 
     // Fallback: parsear del campo rol
     if (rolesArray.length === 0 && usuario.rol) {
-      if (usuario.rol.includes(',')) {
-        rolesArray = usuario.rol.split(',').map((r: string) => r.trim());
-      } else {
-        rolesArray = [usuario.rol];
-      }
+      const partes = usuario.rol.includes(',')
+        ? usuario.rol.split(',').map((r: string) => r.trim())
+        : [usuario.rol];
+      rolesArray = rolesAIds(partes);
     }
 
     setFormData({
@@ -638,19 +706,17 @@ export default function Configuracion({ onPermisosActualizados }: ConfiguracionP
     if (!confirm('¿Está seguro de eliminar este usuario? Esta acción no se puede deshacer.')) return;
 
     try {
-      // Eliminar de la tabla usuarios (el perfil)
-      const { error: deleteError } = await supabase
-        .from('usuarios')
-        .delete()
-        .eq('id', id);
+      // El backend elimina la cuenta de acceso, el perfil y sus roles.
+      const { data: respuestaEliminacion, error: errorEliminacion } = await supabase.functions.invoke(
+        'admin-usuarios',
+        { body: { accion: 'eliminar', usuario_id: id } }
+      );
 
-      if (deleteError) throw deleteError;
-
-      // Eliminar del sistema de autenticación
-      const { error: authError } = await supabase.auth.admin.deleteUser(id);
-      
-      if (authError) {
-        console.warn('No se pudo eliminar del sistema de autenticación:', authError);
+      if (errorEliminacion) {
+        throw new Error(await describirErrorFuncion(errorEliminacion));
+      }
+      if (respuestaEliminacion?.error) {
+        throw new Error(respuestaEliminacion.error);
       }
 
       cargarUsuarios();
@@ -679,10 +745,15 @@ export default function Configuracion({ onPermisosActualizados }: ConfiguracionP
   // Función para obtener los roles de un usuario
   const obtenerRolesUsuario = (rolString: string): string[] => {
     if (!rolString) return [];
-    if (rolString.includes(',')) {
-      return rolString.split(',').map(r => r.trim());
-    }
-    return [rolString];
+    const partes = rolString.includes(',')
+      ? rolString.split(',').map((r) => r.trim())
+      : [rolString.trim()];
+    return partes.filter(Boolean).map((valor) => {
+      const porId = rolesDisponibles.find((r) => r.id === valor.toLowerCase());
+      if (porId) return porId.nombre;
+      const porNombre = rolesDisponibles.find((r) => r.nombre.toLowerCase() === valor.toLowerCase());
+      return porNombre ? porNombre.nombre : valor;
+    });
   };
 
   // Verificar si el usuario actual es administrador
@@ -792,6 +863,7 @@ export default function Configuracion({ onPermisosActualizados }: ConfiguracionP
                 <button
                   onClick={() => {
                     setEditingUser(null);
+                    setErrorUsuario('');
                     setFormData({
                       nombre: '',
                       email: '',
@@ -1240,6 +1312,12 @@ export default function Configuracion({ onPermisosActualizados }: ConfiguracionP
             <h3 className="text-xl font-semibold text-gray-900 mb-4">
               {editingUser ? 'Editar Usuario' : 'Agregar Usuario'}
             </h3>
+            {errorUsuario && (
+              <div className="mb-4 bg-red-50 border border-red-200 rounded-lg p-3 flex items-start gap-2">
+                <i className="ri-error-warning-line text-red-600 mt-0.5"></i>
+                <p className="text-sm text-red-700">{errorUsuario}</p>
+              </div>
+            )}
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">
@@ -1366,6 +1444,7 @@ export default function Configuracion({ onPermisosActualizados }: ConfiguracionP
                   onClick={() => {
                     setShowModal(false);
                     setEditingUser(null);
+                    setErrorUsuario('');
                   }}
                   className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg font-medium hover:bg-gray-50 transition-colors whitespace-nowrap cursor-pointer"
                 >
@@ -1373,9 +1452,10 @@ export default function Configuracion({ onPermisosActualizados }: ConfiguracionP
                 </button>
                 <button
                   type="submit"
-                  className="px-6 py-2 bg-teal-600 text-white rounded-lg font-medium hover:bg-teal-700 transition-colors whitespace-nowrap cursor-pointer"
+                  disabled={creandoUsuario}
+                  className="px-6 py-2 bg-teal-600 text-white rounded-lg font-medium hover:bg-teal-700 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {editingUser ? 'Actualizar' : 'Crear'}
+                  {creandoUsuario ? 'Guardando...' : editingUser ? 'Actualizar' : 'Crear'}
                 </button>
               </div>
             </form>
