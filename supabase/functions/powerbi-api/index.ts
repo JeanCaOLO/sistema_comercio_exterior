@@ -8,8 +8,8 @@ const corsHeaders = {
 
 type Fila = Record<string, unknown>;
 
-/** Tablas expuestas a Power BI. Las sensibles quedan fuera a propósito. */
-const TABLAS: Array<{ nombre: string; descripcion: string }> = [
+/** Tablas y vistas expuestas a Power BI. Las sensibles quedan fuera a propósito. */
+const TABLAS: Array<{ nombre: string; descripcion: string; ordenDefecto?: string }> = [
   { nombre: 'expedientes', descripcion: 'Expedientes de importación (registro principal)' },
   { nombre: 'documentos_caa', descripcion: 'Documentos cargados en Carga CAA' },
   { nombre: 'expedientes_historial', descripcion: 'Bitácora de cambios de los expedientes' },
@@ -27,9 +27,19 @@ const TABLAS: Array<{ nombre: string; descripcion: string }> = [
   { nombre: 'etd_initial_change_events', descripcion: 'Eventos de las solicitudes de cambio de ETD' },
   { nombre: 'reportes_historicos', descripcion: 'Reportes históricos generados' },
   { nombre: 'rfp_condiciones_operativas_r2', descripcion: 'Condiciones operativas RFP' },
+  {
+    nombre: 'v_proyeccion_carga_detalle',
+    descripcion: 'Proyección de carga por PO (detalle, una fila por PO de la carga vigente)',
+    ordenDefecto: 'carga_id.desc,pos_id.asc',
+  },
+  {
+    nombre: 'v_proyeccion_carga_resumen',
+    descripcion: 'Proyección de carga resumen (una fila por etapa y semana)',
+    ordenDefecto: 'carga_id.desc,etapa_proyeccion.asc,semana_anio.desc,semana_numero.desc',
+  },
 ];
 
-const TABLAS_PERMITIDAS = new Set(TABLAS.map((t) => t.nombre));
+const TABLAS_PERMITIDAS = new Map(TABLAS.map((t) => [t.nombre, t]));
 
 const LIMITE_DEFECTO = 1000;
 const LIMITE_MAXIMO = 5000;
@@ -184,20 +194,54 @@ Deno.serve(async (req: Request) => {
 
     const seleccion = columnasPedidas.length > 0 ? columnasPedidas.join(',') : '*';
 
-    const ordenBruto = url.searchParams.get('order') || 'id';
-    const [ordenColBruto, ordenDirBruto] = ordenBruto.split('.');
-    const columnaOrden = ordenColBruto && identificadorValido(ordenColBruto) ? ordenColBruto : 'id';
-    const ascendente = (ordenDirBruto || 'asc').toLowerCase() !== 'desc';
+    // Se admite más de una columna de orden, separadas por coma: "semana_anio.desc,po.asc".
+    // Un orden con columnas suficientes evita que la paginación repita o pierda filas.
+    const ordenBruto = url.searchParams.get('order') || TABLAS_PERMITIDAS.get(tabla)?.ordenDefecto || 'id';
+    const criteriosOrden = ordenBruto
+      .split(',')
+      .map((parte) => parte.trim())
+      .filter((parte) => parte.length > 0)
+      .map((parte) => {
+        const [colBruta, dirBruta] = parte.split('.');
+        const columna = colBruta && identificadorValido(colBruta) ? colBruta : 'id';
+        const ascendente = (dirBruta || 'asc').toLowerCase() !== 'desc';
+        return { columna, ascendente };
+      });
+
+    if (criteriosOrden.length === 0) {
+      criteriosOrden.push({ columna: 'id', ascendente: true });
+    }
+
+    const columnaOrden = criteriosOrden.map((c) => c.columna).join(',');
+    const ascendente = criteriosOrden[0].ascendente;
 
     let data: Fila[] | null = null;
     let error: { message: string } | null = null;
     let count: number | null = null;
 
-    const primera = await supabase
-      .from(tabla)
-      .select(seleccion, { count: 'exact' })
-      .order(columnaOrden, { ascending: ascendente })
-      .range(desde, hasta);
+    let primera = supabase.from(tabla).select(seleccion, { count: 'exact' });
+    criteriosOrden.forEach((c) => {
+      primera = primera.order(c.columna, { ascending: c.ascendente });
+    });
+    const primeraConsulta = await primera.range(desde, hasta);
+
+    data = (primeraConsulta.data as Fila[] | null) ?? null;
+    error = primeraConsulta.error;
+    count = primeraConsulta.count;
+
+    // Algunas tablas no tienen la columna usada para ordenar: se reintenta sin orden.
+    if (error) {
+      const reintento = await supabase
+        .from(tabla)
+        .select(seleccion, { count: 'exact' })
+        .range(desde, hasta);
+
+      if (!reintento.error) {
+        data = (reintento.data as Fila[] | null) ?? null;
+        error = null;
+        count = reintento.count;
+      }
+    }
 
     data = (primera.data as Fila[] | null) ?? null;
     error = primera.error;
