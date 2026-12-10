@@ -7,7 +7,8 @@ import {
   type SolicitudCambio,
   type TipoCambioOrden,
 } from '@/lib/cambiosOrden';
-import { formatearFechaHora } from '@/lib/etdMotivos';
+import { ESTADOS_ETD, formatearFechaHora } from '@/lib/etdMotivos';
+import { descargarExcel } from '@/lib/exportar';
 import EstadoEtdBadge, { SyncEtdBadge } from '@/pages/home/components/EstadoEtdBadge';
 import AmbienteEtdBadge from '@/pages/home/components/AmbienteEtdBadge';
 import ModalDetalleCambio from './ModalDetalleCambio';
@@ -160,6 +161,33 @@ export default function ListaCambios({
     onRefrescarContador?.();
   };
 
+  // Exporta a Excel exactamente lo que se ve en la tabla, respetando los filtros y el orden.
+  const exportarHistorial = () => {
+    const filas = filtradas.map((s) => ({
+      ID: s.id.slice(0, 8).toUpperCase(),
+      'Número PO': s.order_number,
+      Tipo: TIPOS_CAMBIO[s.tipo]?.labelCorto || s.tipo,
+      Entorno: s.api_env === 'production' ? 'Producción' : 'QA',
+      Compañía: s.trading_company || '—',
+      'Cambio solicitado': s.detalle || '—',
+      Motivo: s.change_reason || '—',
+      'Detalle del motivo': s.other_reason_detail || '—',
+      'Valor anterior': s.previous_etd_initial || '—',
+      'Valor nuevo': s.proposed_etd_initial || '—',
+      Solicitante: s.requested_by_name || '—',
+      'Fecha solicitud': formatearFechaHora(s.requested_at),
+      'Aprobador / Revisor': s.reviewed_by_name || '—',
+      'Fecha decisión': formatearFechaHora(s.reviewed_at),
+      'Comentario de rechazo': s.rejection_comment || '—',
+      'API Raga': s.api_sync_status === 'OK' ? 'Sincronizado' : s.api_sync_status ? 'Error de sincronización' : '—',
+      'Detalle API Raga': s.api_sync_error || '—',
+      Estado: ESTADOS_ETD[s.status]?.label || s.status,
+    }));
+
+    const fecha = new Date().toISOString().slice(0, 10);
+    descargarExcel(`historial-solicitudes-orders-${fecha}.xlsx`, filas);
+  };
+
   const colspan = esAprobaciones ? 11 : 14;
 
   return (
@@ -196,6 +224,16 @@ export default function ListaCambios({
                 )}
               </div>
             </div>
+          )}
+          {!esAprobaciones && (
+            <button
+              onClick={exportarHistorial}
+              disabled={filtradas.length === 0}
+              className="px-4 py-2.5 bg-teal-600 text-white rounded-lg font-medium hover:bg-teal-700 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              title="Descargar en Excel las solicitudes con los filtros aplicados"
+            >
+              <i className="ri-file-excel-2-line mr-2"></i>Descargar Excel ({filtradas.length})
+            </button>
           )}
           <button
             onClick={cargar}
