@@ -24,6 +24,8 @@ import ControlTlc from './components/control-tlc/ControlTlc';
 import ComparadorDocumentos from './components/herramientas/ComparadorDocumentos';
 import AnalisisAgenteCarga from './components/agente-carga/AnalisisAgenteCarga';
 import ProyeccionCarga from './components/agente-carga/proyeccion/ProyeccionCarga';
+import DesviacionFechas from './components/desviacion/DesviacionFechas';
+import Gerencial from './components/gerencial/Gerencial';
 import GestionBlContenedor from './components/bl-contenedor/GestionBlContenedor';
 import type { VistaBlContenedor } from './components/bl-contenedor/types';
 import GestionEtapaPo, { type VistaEtapaPo } from './components/etapa-po/GestionEtapaPo';
@@ -388,6 +390,8 @@ export default function Home() {
               {activeView === 'facturas' && <Facturas />}
               {activeView === 'agente-carga' && <AnalisisAgenteCarga usuario={userName} />}
               {activeView === 'proyeccion-carga' && <ProyeccionCarga usuario={userName} />}
+              {activeView === 'desviacion-fechas' && <DesviacionFechas usuario={userName} />}
+              {activeView === 'gerencial' && <Gerencial />}
               {activeView === 'control-fechas' && <AnalisisControlFechas usuario={userName} />}
               {activeView === 'control-tlc' && <ControlTlc usuario={userName} usuarioEmail={emailUsuario} />}
               {activeView === 'comparador-documentos' && <ComparadorDocumentos />}

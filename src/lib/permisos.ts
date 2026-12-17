@@ -274,20 +274,20 @@ export function permisoBloqueado(rol: string, moduloId: string): boolean {
 
 export const PERMISOS_DEFAULT: MatrizPermisos = {
   'Administrador': [
-    'dashboard', 'gestion-dropship', 'gestion-zf', 'lista-expedientes',
+    'dashboard', 'gerencial', 'gestion-dropship', 'gestion-zf', 'lista-expedientes',
     'reportes', 'carga-caa', 'documentacion', 'repositorio', 'facturas', 'configuracion',
     'etd-solicitar', 'etd-aprobaciones', 'etd-historial', 'etd-dashboard',
     'carga-lista-solicitar', 'incoterm-solicitar',
     'etapa-solicitar', 'etapa-aprobaciones', 'etapa-historial',
     'po-sin-tracking-dashboard', 'po-sin-tracking-solicitar', 'po-sin-tracking-aprobaciones', 'po-sin-tracking-historial',
     'carga-bl-dashboard', 'carga-bl-actualizar', 'carga-bl-historial',
-    'agente-carga', 'proyeccion-carga', 'control-fechas', 'control-tlc',
+    'agente-carga', 'proyeccion-carga', 'desviacion-fechas', 'control-fechas', 'control-tlc',
     'comparador-documentos'
   ],
   'Gestor Dropship': ['dashboard', 'gestion-dropship', 'lista-expedientes', 'documentacion', 'repositorio', 'facturas', 'etapa-solicitar', 'etapa-historial'],
   'Gestor ZF': ['dashboard', 'gestion-zf', 'lista-expedientes', 'documentacion', 'repositorio', 'facturas', 'etapa-solicitar', 'etapa-historial'],
   'Bodega': ['dashboard', 'gestion-zf', 'lista-expedientes', 'documentacion', 'repositorio'],
-  'Documentos': ['dashboard', 'lista-expedientes', 'carga-caa', 'repositorio', 'facturas', 'etd-dashboard', 'etd-solicitar', 'etd-historial', 'carga-lista-solicitar', 'incoterm-solicitar', 'po-sin-tracking-dashboard', 'po-sin-tracking-solicitar', 'po-sin-tracking-historial', 'agente-carga', 'proyeccion-carga', 'control-fechas', 'control-tlc', 'comparador-documentos', 'etapa-solicitar', 'etapa-historial'],
+  'Documentos': ['dashboard', 'gerencial', 'lista-expedientes', 'carga-caa', 'repositorio', 'facturas', 'etd-dashboard', 'etd-solicitar', 'etd-historial', 'carga-lista-solicitar', 'incoterm-solicitar', 'po-sin-tracking-dashboard', 'po-sin-tracking-solicitar', 'po-sin-tracking-historial', 'agente-carga', 'proyeccion-carga', 'desviacion-fechas', 'control-fechas', 'control-tlc', 'comparador-documentos', 'etapa-solicitar', 'etapa-historial'],
   'Expedientes': ['gestion-dropship', 'gestion-zf', 'lista-expedientes', 'documentacion', 'repositorio', 'facturas', 'comparador-documentos', 'etapa-solicitar', 'etapa-historial'],
   'Solicitante': ['carga-caa', 'documentacion', 'repositorio', 'facturas'],
   'Cliente': ['carga-bl-dashboard', 'carga-bl-actualizar', 'carga-bl-historial'],

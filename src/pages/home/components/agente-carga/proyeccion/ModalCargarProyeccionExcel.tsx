@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { formatearEntero } from '@/lib/agenteCarga';
+import { registrarFotoDesdeArchivo } from '@/lib/desviacionFechas';
 import {
   conteoPorRegion,
   DIAS_PRODUCCION,
@@ -76,6 +77,8 @@ export default function ModalCargarProyeccionExcel({
     setError('');
     try {
       await guardarProyeccion(lectura.pos, archivo.name, usuario, (avance) => setProgreso(avance));
+      // Foto diaria para el reporte de desviación de fechas (no bloquea el guardado).
+      await registrarFotoDesdeArchivo(archivo, usuario, 'proyeccion-carga');
       onGuardado();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar la proyección.');

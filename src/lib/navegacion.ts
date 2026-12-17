@@ -41,6 +41,7 @@ export const GRUPOS_NAVEGACION: GrupoNavegacion[] = [
         titulo: '',
         items: [
           { id: 'dashboard', label: 'Dashboard', icon: 'ri-dashboard-line' },
+          { id: 'gerencial', label: 'Panel Gerencial', icon: 'ri-bar-chart-2-line' },
           { id: 'gestion-dropship', label: 'Gestión Dropship', icon: 'ri-ship-line' },
           { id: 'gestion-zf', label: 'Gestión ZF', icon: 'ri-building-line' },
           { id: 'lista-expedientes', label: 'Lista de Expedientes', icon: 'ri-file-list-3-line' },
@@ -100,6 +101,7 @@ export const GRUPOS_NAVEGACION: GrupoNavegacion[] = [
         items: [
           { id: 'agente-carga', label: 'Asignación Agentes de Carga', icon: 'ri-ship-2-line' },
           { id: 'proyeccion-carga', label: 'Proyección de Carga', icon: 'ri-line-chart-line' },
+          { id: 'desviacion-fechas', label: 'Desviación de Fechas', icon: 'ri-git-branch-line' },
           { id: 'control-fechas', label: 'Control de Fechas NEXT', icon: 'ri-calendar-check-line' },
           { id: 'control-tlc', label: 'Control TLC', icon: 'ri-shield-check-line' },
         ],

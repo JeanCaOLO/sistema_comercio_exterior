@@ -8,6 +8,7 @@ import {
   type ResultadoParseo,
 } from '@/lib/agenteCarga';
 import { guardarDetalleCarga } from '@/lib/agenteCargaPeriodos';
+import { registrarFotoDesdeArchivo } from '@/lib/desviacionFechas';
 
 interface ModalCargarExcelProps {
   usuario: string;
@@ -77,6 +78,8 @@ export default function ModalCargarExcel({
     setError('');
     try {
       await guardarDetalleCarga(lectura.pos, archivo.name, usuario, (avance) => setProgreso(avance));
+      // Foto diaria para el reporte de desviación de fechas (no bloquea el guardado).
+      await registrarFotoDesdeArchivo(archivo, usuario, 'agente-carga');
       onGuardado();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar la carga.');
