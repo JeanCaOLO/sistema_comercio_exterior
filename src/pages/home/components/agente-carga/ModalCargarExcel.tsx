@@ -7,8 +7,13 @@ import {
   type MetaCarga,
   type ResultadoParseo,
 } from '@/lib/agenteCarga';
-import { guardarDetalleCarga } from '@/lib/agenteCargaPeriodos';
-import { registrarFotoDesdeArchivo } from '@/lib/desviacionFechas';
+import {
+  ejecutarCargaUnificada,
+  modulosConError,
+  textoBotonCarga,
+  type EstadoModulo,
+} from '@/lib/cargaUnificada';
+import ResumenCargaModulos from '@/pages/home/components/carga-comun/ResumenCargaModulos';
 
 interface ModalCargarExcelProps {
   usuario: string;
@@ -33,6 +38,7 @@ export default function ModalCargarExcel({
   const [error, setError] = useState('');
   const [archivo, setArchivo] = useState<File | null>(null);
   const [lectura, setLectura] = useState<ResultadoParseo | null>(null);
+  const [estados, setEstados] = useState<EstadoModulo[]>([]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -76,10 +82,21 @@ export default function ModalCargarExcel({
     setGuardando(true);
     setProgreso(0);
     setError('');
+    setEstados([]);
     try {
-      await guardarDetalleCarga(lectura.pos, archivo.name, usuario, (avance) => setProgreso(avance));
-      // Foto diaria para el reporte de desviación de fechas (no bloquea el guardado).
-      await registrarFotoDesdeArchivo(archivo, usuario, 'agente-carga');
+      const resultado = await ejecutarCargaUnificada(archivo, usuario, {
+        onEstado: setEstados,
+        onProgreso: setProgreso,
+      });
+      setEstados(resultado);
+      const fallidos = modulosConError(resultado);
+      if (fallidos.length > 0) {
+        setError(
+          `No se pudo guardar en: ${fallidos.map((f) => f.nombre).join(', ')}. El resto de los módulos sí quedó actualizado.`
+        );
+        setGuardando(false);
+        return;
+      }
       onGuardado();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar la carga.');
@@ -216,9 +233,9 @@ export default function ModalCargarExcel({
               <div className="rounded-lg bg-teal-50 border border-teal-100 px-4 py-3 flex items-start gap-2.5">
                 <i className="ri-information-line text-teal-600 mt-0.5"></i>
                 <p className="text-xs text-teal-800 leading-relaxed">
-                  Se guardarán <strong>{formatearEntero(lectura.pos.length)} POs</strong> clasificadas por el mes de su
-                  Fecha Asignación Agente de Carga. Solo se reemplaza el detalle de los periodos que vienen en el
-                  archivo; los demás meses quedan intactos.
+                  Se guardarán <strong>{formatearEntero(lectura.pos.length)} POs</strong> en los <strong>3 módulos</strong>:
+                  Asignación de Carga, Proyección de Carga y Desviación de Fechas. No hace falta cargar el archivo de nuevo
+                  en los otros módulos.
                   {sinAsignar > 0 && (
                     <> {formatearEntero(sinAsignar)} de esas POs no tienen Proveedor de Servicio asignado, así que
                       quedan fuera del análisis por defecto (puedes incluirlas con el interruptor de la tabla).</>
@@ -232,6 +249,8 @@ export default function ModalCargarExcel({
             </>
           )}
 
+          <ResumenCargaModulos estados={estados} />
+
           {error && (
             <div className="rounded-lg bg-red-50 border border-red-200 px-4 py-3 flex items-start gap-2">
               <i className="ri-error-warning-line text-red-600 mt-0.5"></i>
@@ -242,7 +261,7 @@ export default function ModalCargarExcel({
           {guardando && (
             <div>
               <div className="flex items-center justify-between text-xs text-gray-600 mb-1.5">
-                <span>Guardando en el módulo...</span>
+                <span>Guardando en los módulos...</span>
                 <span className="font-semibold text-teal-700">{progreso}%</span>
               </div>
               <div className="w-full h-2 bg-gray-100 rounded-full overflow-hidden">
@@ -266,7 +285,7 @@ export default function ModalCargarExcel({
             className="px-4 py-2.5 bg-teal-600 text-white rounded-lg text-sm font-medium hover:bg-teal-700 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <i className="ri-save-3-line mr-1.5"></i>
-            {guardando ? 'Guardando...' : 'Guardar detalle'}
+            {textoBotonCarga(estados, guardando)}
           </button>
         </div>
       </div>

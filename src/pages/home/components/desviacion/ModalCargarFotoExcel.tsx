@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import {
+  ejecutarCargaUnificada,
+  modulosConError,
+  textoBotonCarga,
+  type EstadoModulo,
+} from '@/lib/cargaUnificada';
+import {
   formatearFecha,
-  guardarFotoFechas,
   hoyIso,
   parsearExcelFechas,
   type ResultadoFotoExcel,
 } from '@/lib/desviacionFechas';
+import ResumenCargaModulos from '@/pages/home/components/carga-comun/ResumenCargaModulos';
 
 interface ModalCargarFotoExcelProps {
   usuario: string;
@@ -28,6 +34,7 @@ export default function ModalCargarFotoExcel({
   const [error, setError] = useState('');
   const [archivo, setArchivo] = useState<File | null>(null);
   const [lectura, setLectura] = useState<ResultadoFotoExcel | null>(null);
+  const [estados, setEstados] = useState<EstadoModulo[]>([]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -71,15 +78,21 @@ export default function ModalCargarFotoExcel({
     setGuardando(true);
     setProgreso(0);
     setError('');
+    setEstados([]);
     try {
-      await guardarFotoFechas(
-        lectura.pos,
-        archivo.name,
-        usuario,
-        'desviacion-fechas',
-        hoyIso(),
-        (avance) => setProgreso(avance)
-      );
+      const resultado = await ejecutarCargaUnificada(archivo, usuario, {
+        onEstado: setEstados,
+        onProgreso: setProgreso,
+      });
+      setEstados(resultado);
+      const fallidos = modulosConError(resultado);
+      if (fallidos.length > 0) {
+        setError(
+          `No se pudo guardar en: ${fallidos.map((f) => f.nombre).join(', ')}. El resto de los módulos sí quedó actualizado.`
+        );
+        setGuardando(false);
+        return;
+      }
       onGuardado();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar la foto del día.');
@@ -211,9 +224,15 @@ export default function ModalCargarFotoExcel({
                   El reporte compara esta foto contra las anteriores. Si es la primera, todavía no habrá
                   desviación: se empieza a medir desde la segunda carga diaria.
                 </p>
+                <p className="text-[11px] text-teal-800 font-medium">
+                  Al guardar se actualizan los 3 módulos: Desviación de Fechas, Asignación de Carga y Proyección de
+                  Carga. No hace falta volver a cargar el archivo.
+                </p>
               </div>
             </>
           )}
+
+          <ResumenCargaModulos estados={estados} />
 
           {error && (
             <div className="rounded-lg bg-red-50 border border-red-200 px-4 py-3 flex items-start gap-2">
@@ -225,7 +244,7 @@ export default function ModalCargarFotoExcel({
           {guardando && (
             <div>
               <div className="flex items-center justify-between text-xs text-gray-600 mb-1.5">
-                <span>Guardando la foto del día...</span>
+                <span>Guardando en los módulos...</span>
                 <span className="font-semibold text-teal-700">{progreso}%</span>
               </div>
               <div className="w-full h-2 bg-gray-100 rounded-full overflow-hidden">
@@ -249,7 +268,7 @@ export default function ModalCargarFotoExcel({
             className="px-4 py-2.5 bg-teal-600 text-white rounded-lg text-sm font-medium hover:bg-teal-700 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <i className="ri-save-3-line mr-1.5"></i>
-            {guardando ? 'Guardando...' : 'Guardar foto'}
+            {textoBotonCarga(estados, guardando)}
           </button>
         </div>
       </div>

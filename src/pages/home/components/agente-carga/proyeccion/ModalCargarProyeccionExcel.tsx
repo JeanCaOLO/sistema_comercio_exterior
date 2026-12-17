@@ -1,10 +1,15 @@
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { formatearEntero } from '@/lib/agenteCarga';
-import { registrarFotoDesdeArchivo } from '@/lib/desviacionFechas';
+import {
+  ejecutarCargaUnificada,
+  modulosConError,
+  textoBotonCarga,
+  type EstadoModulo,
+} from '@/lib/cargaUnificada';
+import ResumenCargaModulos from '@/pages/home/components/carga-comun/ResumenCargaModulos';
 import {
   conteoPorRegion,
   DIAS_PRODUCCION,
-  guardarProyeccion,
   parsearExcelProyeccion,
   TRANSITO_POR_REGION,
   type MetaProyeccion,
@@ -32,6 +37,7 @@ export default function ModalCargarProyeccionExcel({
   const [error, setError] = useState('');
   const [archivo, setArchivo] = useState<File | null>(null);
   const [lectura, setLectura] = useState<ResultadoProyeccion | null>(null);
+  const [estados, setEstados] = useState<EstadoModulo[]>([]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -75,10 +81,21 @@ export default function ModalCargarProyeccionExcel({
     setGuardando(true);
     setProgreso(0);
     setError('');
+    setEstados([]);
     try {
-      await guardarProyeccion(lectura.pos, archivo.name, usuario, (avance) => setProgreso(avance));
-      // Foto diaria para el reporte de desviación de fechas (no bloquea el guardado).
-      await registrarFotoDesdeArchivo(archivo, usuario, 'proyeccion-carga');
+      const resultado = await ejecutarCargaUnificada(archivo, usuario, {
+        onEstado: setEstados,
+        onProgreso: setProgreso,
+      });
+      setEstados(resultado);
+      const fallidos = modulosConError(resultado);
+      if (fallidos.length > 0) {
+        setError(
+          `No se pudo guardar en: ${fallidos.map((f) => f.nombre).join(', ')}. El resto de los módulos sí quedó actualizado.`
+        );
+        setGuardando(false);
+        return;
+      }
       onGuardado();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar la proyección.');
@@ -246,6 +263,10 @@ export default function ModalCargarProyeccionExcel({
                   <strong>ETD variable (o ETD inicial si la variable viene vacía) + tránsito según el puerto de embarque</strong>. Tránsito = <strong>ETA estimado o variable</strong>.
                   El puerto de arribo define el país destino. Se toma una sola fecha por orden y etapa.
                 </p>
+                <p className="text-[11px] text-teal-800 font-medium">
+                  Al guardar se actualizan los 3 módulos: Asignación de Carga, Proyección de Carga y Desviación de
+                  Fechas. No hace falta volver a cargar el archivo.
+                </p>
                 <p className="text-[11px] text-teal-700">
                   Si el archivo no trae Puerto de Embarque, se usa la columna Origen/Región y, si tampoco alcanza, se busca un puerto reconocible en la fila. Asia {TRANSITO_POR_REGION.Asia} · Miami {TRANSITO_POR_REGION.Miami} · Colombia{' '}
                   {TRANSITO_POR_REGION.Colombia} · Brasil {TRANSITO_POR_REGION.Brasil} · Europa{' '}
@@ -254,6 +275,8 @@ export default function ModalCargarProyeccionExcel({
               </div>
             </>
           )}
+
+          <ResumenCargaModulos estados={estados} />
 
           {error && (
             <div className="rounded-lg bg-red-50 border border-red-200 px-4 py-3 flex items-start gap-2">
@@ -265,7 +288,7 @@ export default function ModalCargarProyeccionExcel({
           {guardando && (
             <div>
               <div className="flex items-center justify-between text-xs text-gray-600 mb-1.5">
-                <span>Guardando la proyección...</span>
+                <span>Guardando en los módulos...</span>
                 <span className="font-semibold text-teal-700">{progreso}%</span>
               </div>
               <div className="w-full h-2 bg-gray-100 rounded-full overflow-hidden">
@@ -289,7 +312,7 @@ export default function ModalCargarProyeccionExcel({
             className="px-4 py-2.5 bg-teal-600 text-white rounded-lg text-sm font-medium hover:bg-teal-700 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <i className="ri-save-3-line mr-1.5"></i>
-            {guardando ? 'Guardando...' : 'Guardar proyección'}
+            {textoBotonCarga(estados, guardando)}
           </button>
         </div>
       </div>
