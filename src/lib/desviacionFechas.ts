@@ -476,7 +476,7 @@ function mapearFila(fila: Record<string, unknown>): FilaFotoSupabase {
     etd_inicial: (fila.etd_inicial as string | null) ?? null,
     etd_variable: (fila.etd_variable as string | null) ?? null,
     atd: (fila.atd as string | null) ?? null,
-    eta_inicial: (fila.eta_inicial as string | null) ?? (fila.eta_estimado as string | null) ?? null,
+    eta_inicial: (fila.eta_estimado as string | null) ?? null,
     eta_variable: (fila.eta_variable as string | null) ?? null,
     ata: (fila.ata as string | null) ?? null,
     carga_lista_teorica: (fila.carga_lista_teorica as string | null) ?? null,
@@ -543,7 +543,7 @@ export async function guardarFotoFechas(
     etd_inicial: p.etdInicial,
     etd_variable: p.etdVariable,
     atd: p.atd,
-    eta_inicial: p.etaInicial,
+    eta_estimado: p.etaInicial,
     eta_variable: p.etaVariable,
     ata: p.ata,
     carga_lista_teorica: p.cargaListaTeorica,
@@ -617,7 +617,7 @@ export async function cargarHistoricoFechas(): Promise<{
     const { data, error } = await supabase
       .from('desviacion_fechas_pos')
       .select(
-        'foto_id, fecha_corte, po, etapa, proveedor_servicio, ruta_logistica, puerto_arribo, pais_destino, fecha_asignacion, etd_inicial, etd_variable, atd, eta_inicial, eta_estimado, eta_variable, ata, carga_lista_teorica, carga_lista_validada'
+        'foto_id, fecha_corte, po, etapa, proveedor_servicio, ruta_logistica, puerto_arribo, pais_destino, fecha_asignacion, etd_inicial, etd_variable, atd, eta_estimado, eta_variable, ata, carga_lista_teorica, carga_lista_validada'
       )
       .order('fecha_corte', { ascending: true })
       .order('po', { ascending: true })
