@@ -94,13 +94,28 @@ Deno.serve(async (req: Request) => {
 
       let ultimoError = '';
       let ultimoStatus: number | null = null;
+      let ragaCaido = false;
 
       for (let i = 0; i < consultas.length; i += 1) {
-        const res = await pedirListadoRaga(baseUrl, consultas[i], cabeceras, traza);
+        let res = await pedirListadoRaga(baseUrl, consultas[i], cabeceras, traza);
+
+        // Un 5xx (o un timeout) de Raga suele ser momentáneo: se reintenta una
+        // vez antes de darlo por caído.
+        if (!res.ok && esFalloTransitorio(res.status)) {
+          await esperar(900);
+          res = await pedirListadoRaga(baseUrl, consultas[i], cabeceras, traza);
+        }
+
         if (!res.ok) {
           if (res.error) {
             ultimoError = res.error;
             ultimoStatus = res.status;
+          }
+          // Si Raga falla con error de servidor dos veces seguidas, cambiar la
+          // forma de buscar no sirve de nada: el problema es la propia API.
+          if (esFalloTransitorio(res.status)) {
+            ragaCaido = true;
+            break;
           }
           continue;
         }
@@ -119,20 +134,25 @@ Deno.serve(async (req: Request) => {
         }
       }
 
-      // Último recurso: listado paginado comparando por dígitos.
-      const escaneo = await escanearListadoRaga(baseUrl, buscado, cabeceras, traza);
-      if (escaneo.lista.length > 0) {
-        return responder({ ok: true, api_env: apiEnv, origen: 'listado', data: { data: escaneo.lista } });
+      // Último recurso: listado paginado comparando por dígitos. No se intenta
+      // si la API ya está devolviendo error de servidor.
+      if (!ragaCaido) {
+        const escaneo = await escanearListadoRaga(baseUrl, buscado, cabeceras, traza);
+        if (escaneo.lista.length > 0) {
+          return responder({ ok: true, api_env: apiEnv, origen: 'listado', data: { data: escaneo.lista } });
+        }
       }
 
       // Ninguna estrategia encontró la PO. Si además hubo un error real de la
       // API (401, 500, timeout), se informa ese error y no un "no existe".
       if (ultimoError) {
+        const mensajeCaido = `La API de Raga (${apiEnv}) está devolviendo un error interno (${ultimoStatus || 'sin respuesta'}). Esto NO significa que la PO no exista: el servidor de Raga no está pudiendo procesar la consulta, ni siquiera el listado general. Probá de nuevo en unos minutos.`;
         return responder({
           ok: false,
           api_env: apiEnv,
           upstream_status: ultimoStatus,
-          error: `Raga (${apiEnv}) respondió ${ultimoStatus || 'sin código'}: ${ultimoError}`,
+          raga_caido: ragaCaido,
+          error: ragaCaido ? mensajeCaido : `Raga (${apiEnv}) respondió ${ultimoStatus || 'sin código'}: ${ultimoError}`,
         });
       }
 
@@ -150,12 +170,55 @@ Deno.serve(async (req: Request) => {
       const url = `${baseUrl}/api/purchase-orders/${encodeURIComponent(orderNumber)}`;
       const cabeceras = cabecerasRaga({ 'Content-Type': 'application/json', Accept: 'application/json' });
       if (!cabeceras) return responder({ ok: false, error: FALTA_TOKEN }, 500);
-      const resp = await llamarRaga(url, {
+
+      // El ETD Variable se actualiza con la MISMA fecha del ETD Inicial aprobado.
+      // La clave real de la columna la resuelve el cliente según la PO, porque
+      // el esquema de Raga puede variar entre instalaciones.
+      const dateEtdVariable = String(body?.date_etd_variable || '').trim();
+      const claveVariable = String(body?.etd_variable_field || 'date_etd_variable').trim();
+
+      const cuerpo: Record<string, string> = {
+        trading_company: tradingCompany,
+        date_etd_initial: dateEtdInitial,
+      };
+
+      let variableIncluida = false;
+      if (dateEtdVariable) {
+        if (!/^[a-z][a-z0-9_]{1,60}$/.test(claveVariable)) {
+          return responder({ ok: false, error: `Nombre de campo inválido para el ETD Variable: ${claveVariable || '(vacío)'}` }, 400);
+        }
+        cuerpo[claveVariable] = dateEtdVariable;
+        variableIncluida = true;
+      }
+
+      let resp = await llamarRaga(url, {
         method: 'PUT',
         headers: cabeceras,
-        // Actualización parcial: solo el ETD Inicial y la compañía identificadora.
-        body: JSON.stringify({ trading_company: tradingCompany, date_etd_initial: dateEtdInitial }),
-      }, traza, 'PUT /api/purchase-orders/{po} · ETD Inicial');
+        body: JSON.stringify(cuerpo),
+      }, traza, variableIncluida
+        ? 'PUT /api/purchase-orders/{po} · ETD Inicial + ETD Variable'
+        : 'PUT /api/purchase-orders/{po} · ETD Inicial');
+
+      // Si Raga rechaza la petición conjunta (por ejemplo, porque no reconoce la
+      // columna del ETD Variable), se guarda igual el ETD Inicial y se avisa.
+      if (!resp.ok && variableIncluida) {
+        const errorConjunto = detalleUpstream(resp.texto);
+        const soloInicial = await llamarRaga(url, {
+          method: 'PUT',
+          headers: cabeceras,
+          body: JSON.stringify({ trading_company: tradingCompany, date_etd_initial: dateEtdInitial }),
+        }, traza, 'PUT /api/purchase-orders/{po} · ETD Inicial');
+
+        if (soloInicial.ok) {
+          return responder({
+            ok: true,
+            api_env: apiEnv,
+            advertencia: `Se actualizó el ETD Inicial, pero Raga no aceptó el ETD Variable (${claveVariable}): ${errorConjunto}`,
+            data: parseSeguro(soloInicial.texto),
+          });
+        }
+        resp = soloInicial;
+      }
 
       if (!resp.ok) {
         return responder({
@@ -467,6 +530,16 @@ interface RespuestaListadoRaga {
   status: number | null;
   lista: Record<string, any>[];
   error?: string;
+}
+
+// Un error 5xx, un timeout o una caída de red son fallos transitorios del
+// servidor de Raga (no del dato consultado).
+function esFalloTransitorio(status: number | null): boolean {
+  return status === null || status >= 500;
+}
+
+function esperar(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 async function pedirListadoRaga(

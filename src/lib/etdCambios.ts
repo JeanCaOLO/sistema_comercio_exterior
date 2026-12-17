@@ -1,5 +1,12 @@
 import { supabase } from './supabase';
-import { buscarPurchaseOrder, actualizarEtdInicialRaga, extraerPo, normalizarFecha, type RagaEnv } from './ragaApi';
+import {
+  buscarPurchaseOrder,
+  actualizarEtdInicialRaga,
+  extraerPo,
+  normalizarFecha,
+  clavesDePoCompletas,
+  type RagaEnv,
+} from './ragaApi';
 import { notificarResultadoEtd, notificarNuevaSolicitudEtd } from './notificaciones';
 import type { EstadoEtd } from './etdMotivos';
 
@@ -10,6 +17,29 @@ export const EMAIL_VE_QA_ETD = 'jalvarez@ologistics.com';
 
 export function puedeVerQaEtd(email?: string | null): boolean {
   return (email || '').trim().toLowerCase() === EMAIL_VE_QA_ETD;
+}
+
+// Claves conocidas del ETD Variable en el esquema de Raga (por orden de
+// preferencia). Se usa la que exista en la PO para no enviar una columna
+// inexistente.
+const CANDIDATOS_ETD_VARIABLE = [
+  'date_etd_variable',
+  'etd_variable',
+  'date_variable_etd',
+  'variable_etd',
+  'date_etd',
+  'etd',
+];
+
+// Resuelve la columna real del ETD Variable en la PO. Si ninguna aparece en la
+// respuesta, se usa el nombre estándar del esquema de Raga.
+export function resolverClaveEtdVariable(po: Record<string, any> | null | undefined): string {
+  if (!po) return CANDIDATOS_ETD_VARIABLE[0];
+  const claves = clavesDePoCompletas(po).map((k) => k.trim().toLowerCase());
+  for (const candidato of CANDIDATOS_ETD_VARIABLE) {
+    if (claves.includes(candidato)) return candidato;
+  }
+  return CANDIDATOS_ETD_VARIABLE[0];
 }
 
 export interface SolicitudEtd {
@@ -214,6 +244,9 @@ export async function crearSolicitudEtd(params: CrearSolicitudEtdParams): Promis
 export interface ResultadoResolucionEtd {
   ok: boolean;
   error?: string;
+  // Aviso no bloqueante: por ejemplo, el ETD Variable no se pudo actualizar
+  // pero el ETD Inicial sí quedó guardado.
+  advertencia?: string;
 }
 
 // Aprueba una solicitud: revalida, ejecuta el PUT en Raga y solo entonces marca APROBADA.
@@ -262,10 +295,15 @@ export async function aprobarSolicitudEtd(params: {
   }
 
   // 3) Ejecutar el PUT en Raga (único momento en que se modifica el ETD Inicial).
+  // El ETD Variable se actualiza con la MISMA fecha aprobada.
+  const fechaAprobada = normalizarFecha(solicitud.proposed_etd_initial);
+  const claveVariable = resolverClaveEtdVariable(poActual);
   const put = await actualizarEtdInicialRaga({
     orderNumber: solicitud.order_number,
     tradingCompany: solicitud.trading_company,
-    dateEtdInitial: normalizarFecha(solicitud.proposed_etd_initial),
+    dateEtdInitial: fechaAprobada,
+    dateEtdVariable: fechaAprobada,
+    etdVariableField: claveVariable,
     apiEnv: entornoRaga,
     requestId: solicitud.id,
   }, {
@@ -315,7 +353,7 @@ export async function aprobarSolicitudEtd(params: {
   await registrarEventoEtd({
     request_id: solicitud.id,
     event_type: 'APPROVED',
-    detail: `ETD Inicial actualizado en Raga (${entornoRaga}) a ${normalizarFecha(solicitud.proposed_etd_initial)}`,
+    detail: `ETD Inicial y ETD Variable (${claveVariable}) actualizados en Raga (${entornoRaga}) a ${fechaAprobada}${put.advertencia ? `. Aviso: ${put.advertencia}` : ''}`,
     actor_id: aprobadorId,
     actor_name: aprobadorNombre,
   });
@@ -325,10 +363,10 @@ export async function aprobarSolicitudEtd(params: {
     poTiquetera: solicitud.order_number,
     tipo: 'etd_aprobada',
     icono: 'ri-checkbox-circle-line',
-    mensaje: `Tu solicitud de cambio de ETD Inicial para la PO ${solicitud.order_number} fue aprobada. Nueva fecha: ${normalizarFecha(solicitud.proposed_etd_initial)}. Aprobado por: ${aprobadorNombre}.`,
+    mensaje: `Tu solicitud de cambio de ETD Inicial para la PO ${solicitud.order_number} fue aprobada. Nueva fecha (ETD Inicial y ETD Variable): ${fechaAprobada}. Aprobado por: ${aprobadorNombre}.`,
   });
 
-  return { ok: true };
+  return { ok: true, advertencia: put.advertencia };
 }
 
 // Rechaza una solicitud con comentario obligatorio. NUNCA ejecuta el PUT en Raga.

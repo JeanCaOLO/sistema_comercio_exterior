@@ -30,6 +30,9 @@ export interface RagaResult<T> {
   ok: boolean;
   data?: T;
   error?: string;
+  // Aviso no bloqueante devuelto por la función (por ejemplo, un dato que
+  // Raga no aceptó pero el resto sí se guardó).
+  advertencia?: string;
   // Cómo se hizo la llamada y qué respondió la API. Se guarda en el log.
   traza?: PasoTrazaRaga[];
   accion?: string;
@@ -99,7 +102,13 @@ async function invocarRaga<T>(
       const traza = normalizarTraza(data.traza);
       resultado = data.ok === false
         ? { ok: false, error: data.error || 'Raga devolvió un error.', traza, accion }
-        : { ok: true, data: data.data as T, traza, accion };
+        : {
+          ok: true,
+          data: data.data as T,
+          advertencia: typeof data.advertencia === 'string' ? data.advertencia : undefined,
+          traza,
+          accion,
+        };
     }
   } catch (err) {
     const mensaje = err instanceof Error ? err.message : 'Error inesperado al contactar Raga.';
@@ -144,6 +153,10 @@ export function actualizarEtdInicialRaga(
     orderNumber: string;
     tradingCompany: string;
     dateEtdInitial: string;
+    // El ETD Variable se actualiza con la misma fecha del ETD Inicial.
+    dateEtdVariable?: string | null;
+    // Clave real de la columna del ETD Variable en el esquema de Raga.
+    etdVariableField?: string | null;
     apiEnv?: RagaEnv;
     requestId?: string;
   },
@@ -154,6 +167,8 @@ export function actualizarEtdInicialRaga(
     order_number: params.orderNumber,
     trading_company: params.tradingCompany,
     date_etd_initial: params.dateEtdInitial,
+    date_etd_variable: params.dateEtdVariable || null,
+    etd_variable_field: params.etdVariableField || null,
     api_env: params.apiEnv || 'production',
     request_id: params.requestId || null,
   }, contexto);

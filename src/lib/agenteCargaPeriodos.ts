@@ -138,17 +138,42 @@ export async function listarPeriodos(): Promise<PeriodoCarga[]> {
   );
 }
 
-/** Trae el detalle de POs de un periodo concreto. */
-export async function cargarCargaPorPeriodo(periodo: string): Promise<DetallePeriodo> {
-  if (!periodo) return { pos: [], meta: null };
+/**
+ * Límites [inicio, inicio del mes siguiente) de un periodo YYYY-MM.
+ * Sirve para ubicar las POs por la fecha real de asignación.
+ */
+function limitesMes(periodo: string): { ini: string; fin: string } | null {
+  const [anio, mes] = periodo.split('-').map(Number);
+  if (!anio || !mes || mes < 1 || mes > 12) return null;
+  const siguienteAnio = mes === 12 ? anio + 1 : anio;
+  const siguienteMes = mes === 12 ? 1 : mes + 1;
+  return {
+    ini: `${anio}-${String(mes).padStart(2, '0')}-01`,
+    fin: `${siguienteAnio}-${String(siguienteMes).padStart(2, '0')}-01`,
+  };
+}
+
+/**
+ * Lee las POs de un periodo según su Fecha Asignación Agente de Carga,
+ * no según el mes que tenga guardado la fila. Así un registro viejo mal
+ * clasificado nunca aparece en el mes equivocado.
+ */
+async function leerPosPorPeriodo(periodo: string): Promise<FilaSupabase[]> {
+  const sinFecha = periodo === PERIODO_SIN_FECHA;
+  const limites = sinFecha ? null : limitesMes(periodo);
+  if (!sinFecha && !limites) return [];
 
   const filas: FilaSupabase[] = [];
   for (let desde = 0; ; desde += TAMANO_PAGINA) {
-    const { data, error } = await supabase
-      .from('agente_carga_pos')
-      .select('po, etapa, proveedor, proveedor_servicio, agente_carga, ruta_logistica, puerto_arribo, pais_destino, tipo_contenedor, monto_total, etd_inicial, eta_inicial, fecha_asignacion, archivo_origen, cargado_por, cargado_at, periodo')
-      .eq('periodo', periodo)
+    let consulta = supabase.from('agente_carga_pos').select(COLUMNAS_POS);
+    consulta = sinFecha
+      ? consulta.is('fecha_asignacion', null)
+      : consulta.gte('fecha_asignacion', limites!.ini).lt('fecha_asignacion', limites!.fin);
+
+    const { data, error } = await consulta
+      .order('fecha_asignacion', { ascending: true })
       .order('proveedor_servicio', { ascending: true })
+      .order('id', { ascending: true })
       .range(desde, desde + TAMANO_PAGINA - 1);
 
     if (error) throw error;
@@ -156,6 +181,14 @@ export async function cargarCargaPorPeriodo(periodo: string): Promise<DetallePer
     filas.push(...lote);
     if (lote.length < TAMANO_PAGINA) break;
   }
+  return filas;
+}
+
+/** Trae el detalle de POs de un periodo concreto. */
+export async function cargarCargaPorPeriodo(periodo: string): Promise<DetallePeriodo> {
+  if (!periodo) return { pos: [], meta: null };
+
+  const filas = await leerPosPorPeriodo(periodo);
 
   if (filas.length === 0) return { pos: [], meta: null };
 
@@ -175,10 +208,16 @@ export async function cargarCargaPorPeriodo(periodo: string): Promise<DetallePer
  * Cantidad real de POs guardadas para un periodo.
  */
 export async function contarPosPeriodo(periodo: string): Promise<number> {
-  const { count, error } = await supabase
-    .from('agente_carga_pos')
-    .select('po', { count: 'exact', head: true })
-    .eq('periodo', periodo);
+  const sinFecha = periodo === PERIODO_SIN_FECHA;
+  const limites = sinFecha ? null : limitesMes(periodo);
+  if (!sinFecha && !limites) return 0;
+
+  let consulta = supabase.from('agente_carga_pos').select('po', { count: 'exact', head: true });
+  consulta = sinFecha
+    ? consulta.is('fecha_asignacion', null)
+    : consulta.gte('fecha_asignacion', limites!.ini).lt('fecha_asignacion', limites!.fin);
+
+  const { count, error } = await consulta;
   if (error) throw error;
   return count || 0;
 }
@@ -362,6 +401,7 @@ export async function cargarDetallePorFechas(desde: string, hasta: string): Prom
       .gte('fecha_asignacion', ini)
       .lte('fecha_asignacion', fin)
       .order('fecha_asignacion', { ascending: true })
+      .order('id', { ascending: true })
       .range(offset, offset + TAMANO_PAGINA - 1);
 
     if (error) throw error;

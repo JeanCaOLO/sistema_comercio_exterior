@@ -298,7 +298,7 @@ export default function SolicitarCambioEtd({
         api_env: entornoActivo,
       });
       setConfirmando(false);
-      setExito('Solicitud registrada. Queda pendiente de aprobación. El ETD Inicial vigente NO se modificó.');
+      setExito('Solicitud registrada. Queda pendiente de aprobación. El ETD Inicial y el ETD Variable vigentes NO se modificaron.');
       limpiarResultado();
       setPoInput('');
     } catch (err) {
@@ -437,7 +437,8 @@ export default function SolicitarCambioEtd({
           <div className="bg-white rounded-xl border border-gray-200 p-6">
             <h2 className="text-lg font-semibold text-gray-900 mb-1">Solicitud de Cambio ETD Inicial</h2>
             <p className="text-sm text-gray-500 mb-4">
-              El ETD Inicial vigente no se modifica hasta que un aprobador autorizado confirme el cambio.
+              Ninguna fecha se modifica hasta que un aprobador autorizado confirme el cambio. Al aprobarse, se
+              actualizan el <strong>ETD Inicial</strong> y el <strong>ETD Variable</strong> con la misma fecha.
             </p>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -563,8 +564,9 @@ export default function SolicitarCambioEtd({
                     <p className="mt-1 text-base font-bold text-red-700">{etdInicial ? formatearFechaCorta(etdInicial) : 'Sin fecha'}</p>
                   </div>
                   <div className="rounded-lg border border-gray-200 bg-gray-50 px-4 py-3">
-                    <p className="text-xs font-medium text-gray-500 uppercase">ETD Variable (no editable)</p>
+                    <p className="text-xs font-medium text-gray-500 uppercase">ETD Variable</p>
                     <p className="mt-1 text-sm font-semibold text-gray-900">{etdVariable ? formatearFechaCorta(etdVariable) : 'Sin fecha'}</p>
+                    <p className="mt-0.5 text-[11px] text-gray-500">Se actualiza con la misma fecha al aprobar</p>
                   </div>
                 </div>
 
@@ -617,7 +619,7 @@ export default function SolicitarCambioEtd({
             </div>
             <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs text-amber-800 mb-4">
               <i className="ri-shield-check-line mr-1"></i>
-              No se modificará el ETD Inicial en Raga hasta que un aprobador lo confirme.
+              No se modificará nada en Raga hasta que un aprobador lo confirme. Al aprobarse, el ETD Inicial y el ETD Variable quedarán con la misma fecha.
             </div>
             <div className="flex items-center justify-end gap-3">
               <button

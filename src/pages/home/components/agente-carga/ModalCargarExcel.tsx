@@ -86,6 +86,7 @@ export default function ModalCargarExcel({
 
   const resumen = lectura ? analizarCarga(lectura.pos, true) : null;
   const sinAsignar = lectura ? lectura.pos.filter((p) => p.proveedorServicio === SIN_PROVEEDOR).length : 0;
+  const sinFecha = lectura ? lectura.pos.filter((p) => !p.fechaAsignacion).length : 0;
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 overflow-y-auto">
@@ -218,6 +219,10 @@ export default function ModalCargarExcel({
                   {sinAsignar > 0 && (
                     <> {formatearEntero(sinAsignar)} de esas POs no tienen Proveedor de Servicio asignado, así que
                       quedan fuera del análisis por defecto (puedes incluirlas con el interruptor de la tabla).</>
+                  )}
+                  {sinFecha > 0 && (
+                    <> Además, {formatearEntero(sinFecha)} POs no traen Fecha Asignación Agente de Carga y se agrupan
+                      aparte en "Sin fecha de asignación", no dentro de un mes.</>
                   )}
                 </p>
               </div>
