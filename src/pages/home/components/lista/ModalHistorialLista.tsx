@@ -1,5 +1,6 @@
 // Modal de historial de cambios de un expediente.
 
+import { USUARIOS_CARGA_DOCUMENTOS } from '@/lib/permisos';
 import type { Expediente } from './types';
 
 interface Props {
@@ -52,7 +53,7 @@ export default function ModalHistorialLista({
                   Este ticket no fue cargado por un usuario autorizado de Carga CAA.
                 </p>
                 <p className="text-xs text-gray-500 mt-0.5">
-                  Solo lchavala, smcdonald, mpaniagua y los administradores pueden cargar
+                  Solo {USUARIOS_CARGA_DOCUMENTOS.join(', ')} y los administradores pueden cargar
                   documentos.
                 </p>
               </div>

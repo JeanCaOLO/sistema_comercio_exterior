@@ -4,6 +4,7 @@ import { supabase } from '@/lib/supabase';
 import { notificarComentario } from '@/lib/notificaciones';
 import { parseDocEntries, combinarEntradas, type DocEntry } from '@/lib/documentos';
 import { subirDocumento } from '@/lib/storageDocumentos';
+import { puedeCargarDocumentos } from '@/lib/permisos';
 import type { Expediente } from './types';
 import { calcularDiasHabilesReales, calcularTiempoReal } from './utils';
 
@@ -85,10 +86,7 @@ export const cargarHistorialExpediente = async (
     return { historial, cargadorNoAutorizado: true };
   }
 
-  const email = usuarioData.email.toLowerCase();
-  const esListaBlanca = ['lchavala', 'smcdonald', 'mpaniagua'].some(
-    (u) => email.startsWith(u.toLowerCase() + '@') || email === u.toLowerCase()
-  );
+  const esListaBlanca = puedeCargarDocumentos(usuarioData.email);
 
   let esAdministrador = false;
   if (usuarioData?.id) {

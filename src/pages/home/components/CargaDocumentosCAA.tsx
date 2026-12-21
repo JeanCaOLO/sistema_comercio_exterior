@@ -10,8 +10,7 @@ import { parsePOs, normalizarPO } from '@/lib/documentos';
 import type { DocEntry } from '@/lib/documentos';
 import { subirDocumento } from '@/lib/storageDocumentos';
 import { sincronizarDocumentosBandeja } from '@/lib/ragaBandeja';
-
-const USUARIOS_CARGA_CAA = ['lchavala', 'smcdonald', 'mpaniagua'];
+import { puedeCargarDocumentos, USUARIOS_CARGA_DOCUMENTOS } from '@/lib/permisos';
 
 interface ArchivoSeleccionado {
   id: string;
@@ -62,15 +61,7 @@ export default function CargaDocumentosCAA() {
       }
 
       const { data: { user } } = await supabase.auth.getUser();
-      if (user?.email) {
-        const email = user.email.toLowerCase();
-        const esAutorizado = USUARIOS_CARGA_CAA.some(u => 
-          email.startsWith(u.toLowerCase() + '@') || email === u.toLowerCase()
-        );
-        setAutorizado(esAutorizado);
-      } else {
-        setAutorizado(false);
-      }
+      setAutorizado(puedeCargarDocumentos(user?.email));
     };
     verificarAutorizacion();
   }, [perfil]);
@@ -469,7 +460,7 @@ export default function CargaDocumentosCAA() {
             <div>
               <h3 className="text-red-800 font-bold text-lg mb-1">Acceso restringido</h3>
               <p className="text-red-700 text-sm">
-                Solo los usuarios autorizados pueden cargar documentos desde Carga CAA: <strong>lchavala, smcdonald, mpaniagua</strong> y los <strong>administradores</strong>.
+                Solo los usuarios autorizados pueden cargar documentos desde Carga CAA: <strong>{USUARIOS_CARGA_DOCUMENTOS.join(', ')}</strong> y los <strong>administradores</strong>.
               </p>
               <p className="text-red-600 text-xs mt-1">
                 Si necesitas acceso, contacta al administrador del sistema.

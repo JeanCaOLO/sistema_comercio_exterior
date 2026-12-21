@@ -1,3 +1,5 @@
+import { USUARIOS_CARGA_DOCUMENTOS } from '@/lib/permisos';
+
 interface Props {
   show: boolean;
   onClose: () => void;
@@ -52,7 +54,7 @@ export default function ModalHistorialExpediente({
                   Este ticket no fue cargado por un usuario autorizado de Carga CAA.
                 </p>
                 <p className="text-xs text-gray-500 mt-0.5">
-                  Solo lchavala, smcdonald, mpaniagua y los administradores pueden cargar documentos.
+                  Solo {USUARIOS_CARGA_DOCUMENTOS.join(', ')} y los administradores pueden cargar documentos.
                 </p>
               </div>
             </div>

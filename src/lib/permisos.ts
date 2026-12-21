@@ -183,6 +183,28 @@ export function puedeVerControlTlc(identidad?: IdentidadUsuario | null): boolean
 }
 
 // ─────────────────────────────────────────────────────────────
+// Carga de documentos (Carga CAA, Gestión de Expedientes y Lista)
+// Lista blanca de usuarios autorizados a cargar documentos y POs.
+// El Administrador conserva el acceso siempre.
+// ─────────────────────────────────────────────────────────────
+export const USUARIOS_CARGA_DOCUMENTOS = [
+  'lchavala',
+  'smcdonald',
+  'mpaniagua',
+  'aumana',
+];
+
+// Indica si el correo pertenece a un usuario autorizado a cargar documentos.
+// Acepta tanto el correo completo como el usuario sin dominio.
+export function puedeCargarDocumentos(email?: string | null): boolean {
+  const correo = (email || '').trim().toLowerCase();
+  if (!correo) return false;
+  return USUARIOS_CARGA_DOCUMENTOS.some(
+    (usuario) => correo === usuario || correo.startsWith(`${usuario}@`)
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
 // Ruta logística en "Cambios PO sin Tracking"
 // Decisión de negocio: la ruta logística (y demás datos que no son fechas)
 // solo la puede modificar un Administrador o un usuario puntual autorizado.

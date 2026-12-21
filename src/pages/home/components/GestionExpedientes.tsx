@@ -4,7 +4,7 @@ import { crearNotificacion, notificarComentario } from '@/lib/notificaciones';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAutocorrector } from '@/hooks/useAutocorrector';
 import { useSoloLectura } from '@/hooks/useSoloLectura';
-import { puedeCambiarBlCargado, puedeCambiarTerrestre } from '@/lib/permisos';
+import { puedeCambiarBlCargado, puedeCambiarTerrestre, puedeCargarDocumentos } from '@/lib/permisos';
 import AvisoSoloLectura from '@/components/feature/AvisoSoloLectura';
 import { parseDocEntries, type DocEntry } from '@/lib/documentos';
 import ModalDocumentosExpediente from '@/pages/home/components/ModalDocumentosExpediente';
@@ -199,10 +199,7 @@ export default function GestionExpedientes({
         return;
       }
 
-      const email = usuarioData.email.toLowerCase();
-      const esListaBlanca = ['lchavala', 'smcdonald', 'mpaniagua'].some(
-        (u) => email.startsWith(u.toLowerCase() + '@') || email === u.toLowerCase()
-      );
+      const esListaBlanca = puedeCargarDocumentos(usuarioData.email);
 
       let esAdministrador = false;
       if (usuarioData.id) {
