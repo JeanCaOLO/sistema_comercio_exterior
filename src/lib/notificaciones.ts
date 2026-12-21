@@ -42,6 +42,7 @@ export const EMAILS_NOTIFICACION_GLOBAL = [
 export const EMAILS_SIN_TOAST = [
   'smcdonald@ologistics.com',
   'lchavala@ologistics.com',
+  'aumana@ologistics.com',
   'jmora@ologistics.com',
   'jalvarez@ologistics.com',
 ];
