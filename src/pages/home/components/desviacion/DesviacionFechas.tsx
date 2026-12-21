@@ -12,6 +12,7 @@ import {
 } from '@/lib/desviacionFechas';
 import TarjetasDesviacion from './TarjetasDesviacion';
 import TablaDesviacion from './TablaDesviacion';
+import PanelDesviacionPorFecha from './PanelDesviacionPorFecha';
 import ModalCargarFotoExcel from './ModalCargarFotoExcel';
 import ModalHistorialDesviacion from './ModalHistorialDesviacion';
 
@@ -26,6 +27,7 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
   const [error, setError] = useState('');
   const [busqueda, setBusqueda] = useState('');
   const [nivelFiltro, setNivelFiltro] = useState<NivelDesviacion | 'todos'>('todos');
+  const [rutaFiltro, setRutaFiltro] = useState('');
   const [soloCambios, setSoloCambios] = useState(false);
   const [modalCarga, setModalCarga] = useState(false);
   const [historial, setHistorial] = useState<DesviacionPo | null>(null);
@@ -51,11 +53,30 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
   }, [cargar]);
 
   const desviaciones = useMemo(() => calcularDesviaciones(filas), [filas]);
-  const resumen = useMemo(() => resumenDesviacion(desviaciones, fotos.length), [desviaciones, fotos.length]);
+
+  const rutas = useMemo(() => {
+    const set = new Set<string>();
+    desviaciones.forEach((fila) => {
+      const ruta = fila.rutaLogistica.trim();
+      if (ruta) set.add(ruta);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [desviaciones]);
+
+  /** Base según el filtro de ruta: alimenta tarjetas y los demás filtros. */
+  const base = useMemo(
+    () =>
+      rutaFiltro
+        ? desviaciones.filter((fila) => fila.rutaLogistica.trim() === rutaFiltro)
+        : desviaciones,
+    [desviaciones, rutaFiltro]
+  );
+
+  const resumen = useMemo(() => resumenDesviacion(base, fotos.length), [base, fotos.length]);
 
   const filtradas = useMemo(() => {
     const texto = busqueda.trim().toLowerCase();
-    return desviaciones.filter((fila) => {
+    return base.filter((fila) => {
       if (nivelFiltro !== 'todos' && fila.nivel !== nivelFiltro) return false;
       if (soloCambios && fila.totalCambios === 0) return false;
       if (!texto) return true;
@@ -66,7 +87,7 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
         fila.rutaLogistica.toLowerCase().includes(texto)
       );
     });
-  }, [desviaciones, nivelFiltro, soloCambios, busqueda]);
+  }, [base, nivelFiltro, soloCambios, busqueda]);
 
   const ultimaFoto = fotos.length > 0 ? fotos[fotos.length - 1] : null;
 
@@ -198,20 +219,25 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
         <>
           <TarjetasDesviacion
             resumen={resumen}
-            filas={desviaciones}
+            filas={base}
             nivelActivo={nivelFiltro}
             onNivel={setNivelFiltro}
           />
 
           <TablaDesviacion
             filas={filtradas}
-            total={desviaciones.length}
+            total={base.length}
             busqueda={busqueda}
             soloCambios={soloCambios}
+            rutas={rutas}
+            rutaFiltro={rutaFiltro}
             onBuscar={setBusqueda}
             onSoloCambios={setSoloCambios}
+            onRuta={setRutaFiltro}
             onVerHistorial={setHistorial}
           />
+
+          <PanelDesviacionPorFecha filas={filtradas} />
 
           <div className="bg-gray-50 border border-gray-200 rounded-xl px-5 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <p className="text-[11px] text-gray-500 leading-relaxed">

@@ -786,3 +786,266 @@ export function resumenDesviacion(rows: DesviacionPo[], fotos: number): ResumenD
     porNivel,
   };
 }
+
+// ------------------------- desviación por tipo de fecha -------------------------
+
+export interface MovimientoCampo {
+  id: CampoDesviacionId;
+  etiqueta: string;
+  corto: string;
+  chip: string;
+  /** POs donde la fecha cambió al menos una vez entre fotos. */
+  posConCambio: number;
+  /** Cantidad total de cambios detectados en esa fecha. */
+  cambios: number;
+  /** Días de movimiento promedio (última − primera), firmado. */
+  promedio: number;
+  /** Días de movimiento promedio en valor absoluto. */
+  promedioAbs: number;
+  /** Mayor movimiento en días (valor absoluto). */
+  maxima: number;
+  adelantan: number;
+  atrasan: number;
+}
+
+/**
+ * Cuánto se movió cada tipo de fecha entre la primera y la última foto de cada PO.
+ * Sirve para ver, por ejemplo, cuánto se movió en promedio el ETD Variable
+ * y en cuántas POs cambió.
+ */
+export function movimientoPorCampo(rows: DesviacionPo[]): MovimientoCampo[] {
+  return CAMPOS_DESVIACION.map((config) => {
+    let posConCambio = 0;
+    let cambios = 0;
+    let suma = 0;
+    let sumaAbs = 0;
+    let conDatos = 0;
+    let maxima = 0;
+    let adelantan = 0;
+    let atrasan = 0;
+
+    rows.forEach((fila) => {
+      const campo = fila.campos.find((c) => c.id === config.id);
+      if (!campo) return;
+      cambios += campo.cambios;
+      if (campo.cambios > 0) posConCambio += 1;
+      if (campo.inicial && campo.final) {
+        conDatos += 1;
+        suma += campo.dias;
+        sumaAbs += Math.abs(campo.dias);
+        if (Math.abs(campo.dias) > maxima) maxima = Math.abs(campo.dias);
+        if (campo.dias > 0) atrasan += 1;
+        else if (campo.dias < 0) adelantan += 1;
+      }
+    });
+
+    return {
+      ...config,
+      posConCambio,
+      cambios,
+      promedio: conDatos > 0 ? Math.round((suma / conDatos) * 10) / 10 : 0,
+      promedioAbs: conDatos > 0 ? Math.round((sumaAbs / conDatos) * 10) / 10 : 0,
+      maxima,
+      adelantan,
+      atrasan,
+    };
+  });
+}
+
+type CampoFechaHistorial =
+  | 'etdInicial'
+  | 'etdVariable'
+  | 'atd'
+  | 'etaInicial'
+  | 'etaVariable'
+  | 'ata'
+  | 'cargaListaTeorica'
+  | 'cargaListaValidada';
+
+interface ParFechaConfig {
+  id: string;
+  etiqueta: string;
+  desde: CampoFechaHistorial;
+  hasta: CampoFechaHistorial;
+  /** Si la fecha planificada no viene, se usa esta como respaldo. */
+  respaldoDesde?: CampoFechaHistorial;
+  desdeTexto: string;
+  hastaTexto: string;
+}
+
+const PARES_FECHAS: ParFechaConfig[] = [
+  {
+    id: 'etd',
+    etiqueta: 'ETD Variable vs ETD Inicial',
+    desde: 'etdInicial',
+    hasta: 'etdVariable',
+    desdeTexto: 'ETD Ini',
+    hastaTexto: 'ETD Var',
+  },
+  {
+    id: 'eta',
+    etiqueta: 'ETA Variable vs ETA Inicial',
+    desde: 'etaInicial',
+    hasta: 'etaVariable',
+    desdeTexto: 'ETA Ini',
+    hastaTexto: 'ETA Var',
+  },
+  {
+    id: 'cl',
+    etiqueta: 'Carga Lista Validada vs Teórica',
+    desde: 'cargaListaTeorica',
+    hasta: 'cargaListaValidada',
+    desdeTexto: 'CL Teórica',
+    hastaTexto: 'CL Validada',
+  },
+  {
+    id: 'atd',
+    etiqueta: 'ATD vs ETD planificado',
+    desde: 'etdVariable',
+    hasta: 'atd',
+    respaldoDesde: 'etdInicial',
+    desdeTexto: 'ETD plan',
+    hastaTexto: 'ATD',
+  },
+  {
+    id: 'ata',
+    etiqueta: 'ATA vs ETA planificado',
+    desde: 'etaVariable',
+    hasta: 'ata',
+    respaldoDesde: 'etaInicial',
+    desdeTexto: 'ETA plan',
+    hastaTexto: 'ATA',
+  },
+];
+
+interface CampoEvolucionConfig {
+  id: string;
+  etiqueta: string;
+  campo: CampoDesviacionId;
+  corto: string;
+}
+
+/**
+ * Fechas que se comparan contra sí mismas a lo largo del tiempo:
+ * primera foto registrada vs última foto registrada.
+ * Así se ve cuánto se movió cada fecha variable (ETD, ETA, ATD, ATA,
+ * Carga Lista Validada) desde que se empezó a monitorear la PO.
+ */
+const CAMPOS_EVOLUCION: CampoEvolucionConfig[] = [
+  { id: 'evol-etd-variable', etiqueta: 'ETD Variable vs ETD Variable', campo: 'etdVariable', corto: 'ETD Var' },
+  { id: 'evol-eta-variable', etiqueta: 'ETA Variable vs ETA Variable', campo: 'etaVariable', corto: 'ETA Var' },
+  { id: 'evol-carga-lista-validada', etiqueta: 'Carga Lista Validada vs Carga Lista Validada', campo: 'cargaListaValidada', corto: 'CL Validada' },
+  { id: 'evol-atd', etiqueta: 'ATD vs ATD', campo: 'atd', corto: 'ATD' },
+  { id: 'evol-ata', etiqueta: 'ATA vs ATA', campo: 'ata', corto: 'ATA' },
+];
+
+export interface DesvioEntreFechas {
+  id: string;
+  etiqueta: string;
+  desdeTexto: string;
+  hastaTexto: string;
+  /** POs con las dos fechas cargadas. */
+  conDatos: number;
+  /** Diferencia promedio en días (hasta − desde). */
+  promedio: number;
+  promedioAbs: number;
+  maxima: number;
+  /** POs donde la fecha se fue más adelante (atraso). */
+  atrasan: number;
+  /** POs donde la fecha se adelantó. */
+  adelantan: number;
+  enFecha: number;
+}
+
+/**
+ * Compara, en la última foto de cada PO, la fecha variable contra la inicial
+ * (y lo real contra lo planificado) para saber cuántos días de desvío hay.
+ */
+export function desvioEntreFechas(rows: DesviacionPo[]): DesvioEntreFechas[] {
+  return PARES_FECHAS.map((par) => {
+    let conDatos = 0;
+    let suma = 0;
+    let sumaAbs = 0;
+    let maxima = 0;
+    let atrasan = 0;
+    let adelantan = 0;
+    let enFecha = 0;
+
+    rows.forEach((fila) => {
+      const ultimo = fila.historial[fila.historial.length - 1];
+      if (!ultimo) return;
+      const desde = ultimo[par.desde] || (par.respaldoDesde ? ultimo[par.respaldoDesde] : null);
+      const hasta = ultimo[par.hasta];
+      if (!desde || !hasta) return;
+      const dif = diasEntre(desde, hasta);
+      conDatos += 1;
+      suma += dif;
+      sumaAbs += Math.abs(dif);
+      if (Math.abs(dif) > maxima) maxima = Math.abs(dif);
+      if (dif > 0) atrasan += 1;
+      else if (dif < 0) adelantan += 1;
+      else enFecha += 1;
+    });
+
+    return {
+      id: par.id,
+      etiqueta: par.etiqueta,
+      desdeTexto: par.desdeTexto,
+      hastaTexto: par.hastaTexto,
+      conDatos,
+      promedio: conDatos > 0 ? Math.round((suma / conDatos) * 10) / 10 : 0,
+      promedioAbs: conDatos > 0 ? Math.round((sumaAbs / conDatos) * 10) / 10 : 0,
+      maxima,
+      atrasan,
+      adelantan,
+      enFecha,
+    };
+  });
+}
+
+/**
+ * Desviación de cada fecha variable contra sí misma en el tiempo:
+ * primera foto registrada vs última foto registrada de la PO.
+ *
+ * Sirve para responder "cuánto cambió el ETD Variable", "cuánto cambió
+ * el ETA Variable", "cuánto se movió la Carga Lista Validada", y lo mismo
+ * con ATD y ATA, ya sin necesidad de compararlas contra la fecha inicial.
+ */
+export function evolucionFechasVariables(rows: DesviacionPo[]): DesvioEntreFechas[] {
+  return CAMPOS_EVOLUCION.map((config) => {
+    let conDatos = 0;
+    let suma = 0;
+    let sumaAbs = 0;
+    let maxima = 0;
+    let atrasan = 0;
+    let adelantan = 0;
+    let enFecha = 0;
+
+    rows.forEach((fila) => {
+      const campo = fila.campos.find((c) => c.id === config.campo);
+      if (!campo || !campo.inicial || !campo.final) return;
+      const dif = diasEntre(campo.inicial, campo.final);
+      conDatos += 1;
+      suma += dif;
+      sumaAbs += Math.abs(dif);
+      if (Math.abs(dif) > maxima) maxima = Math.abs(dif);
+      if (dif > 0) atrasan += 1;
+      else if (dif < 0) adelantan += 1;
+      else enFecha += 1;
+    });
+
+    return {
+      id: config.id,
+      etiqueta: config.etiqueta,
+      desdeTexto: `${config.corto} · 1ª foto`,
+      hastaTexto: 'última foto',
+      conDatos,
+      promedio: conDatos > 0 ? Math.round((suma / conDatos) * 10) / 10 : 0,
+      promedioAbs: conDatos > 0 ? Math.round((sumaAbs / conDatos) * 10) / 10 : 0,
+      maxima,
+      atrasan,
+      adelantan,
+      enFecha,
+    };
+  });
+}

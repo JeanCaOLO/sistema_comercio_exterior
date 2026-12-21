@@ -11,8 +11,11 @@ interface TablaDesviacionProps {
   total: number;
   busqueda: string;
   soloCambios: boolean;
+  rutas: string[];
+  rutaFiltro: string;
   onBuscar: (valor: string) => void;
   onSoloCambios: (valor: boolean) => void;
+  onRuta: (valor: string) => void;
   onVerHistorial: (fila: DesviacionPo) => void;
 }
 
@@ -23,8 +26,11 @@ export default function TablaDesviacion({
   total,
   busqueda,
   soloCambios,
+  rutas,
+  rutaFiltro,
   onBuscar,
   onSoloCambios,
+  onRuta,
   onVerHistorial,
 }: TablaDesviacionProps) {
   return (
@@ -43,6 +49,32 @@ export default function TablaDesviacion({
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+          <div className="relative min-w-0">
+            <i className="ri-route-line absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none"></i>
+            <select
+              value={rutaFiltro}
+              onChange={(e) => onRuta(e.target.value)}
+              className={`w-full sm:w-52 pl-8 pr-7 py-2 text-sm border rounded-lg focus:outline-none focus:ring-1 focus:ring-teal-500 focus:border-teal-500 bg-white cursor-pointer ${
+                rutaFiltro ? 'border-teal-500 text-teal-800 font-medium' : 'border-gray-300 text-gray-700'
+              }`}
+            >
+              <option value="">Todas las rutas</option>
+              {rutas.map((ruta) => (
+                <option key={ruta} value={ruta}>
+                  {ruta}
+                </option>
+              ))}
+            </select>
+          </div>
+          {rutaFiltro && (
+            <button
+              onClick={() => onRuta('')}
+              title="Quitar filtro de ruta"
+              className="px-2 py-2 rounded-lg text-xs font-medium text-gray-500 border border-gray-300 hover:bg-gray-50 whitespace-nowrap transition-colors cursor-pointer"
+            >
+              <i className="ri-close-line mr-1"></i>Ruta
+            </button>
+          )}
           <div className="relative">
             <i className="ri-search-line absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
             <input
