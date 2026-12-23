@@ -43,6 +43,7 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
   const [soloCambios, setSoloCambios] = useState(false);
   const [modalCarga, setModalCarga] = useState(false);
   const [historial, setHistorial] = useState<DesviacionPo | null>(null);
+  const [seccion, setSeccion] = useState<'proyeccion' | 'real'>('proyeccion');
 
   const cargar = useCallback(async () => {
     setCargando(true);
@@ -312,24 +313,79 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
             </div>
           </div>
 
-          <SeccionProyeccionDesviacion
-            filas={proyeccionFiltrada}
-            resumen={resumenProy}
-            totalPos={proyeccion.length}
-            onVerHistorial={abrirHistorial}
-            onExportar={exportarProyeccion}
-          />
+          <div className="bg-white rounded-xl border border-gray-200 p-1.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              {[
+                {
+                  id: 'proyeccion' as const,
+                  etiqueta: 'Proyección de desviación',
+                  icono: 'ri-line-chart-line',
+                  detalle: `${proyeccionFiltrada.length} POs · ${resumenProy.promedioTotal} d promedio`,
+                },
+                {
+                  id: 'real' as const,
+                  etiqueta: 'Desviación real',
+                  icono: 'ri-flag-line',
+                  detalle: `${resumenRe.conAta} con ATA · ${resumenRe.promedio} d promedio`,
+                },
+              ].map((opcion) => {
+                const activa = seccion === opcion.id;
+                return (
+                  <button
+                    key={opcion.id}
+                    type="button"
+                    onClick={() => setSeccion(opcion.id)}
+                    className={`flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left transition-colors cursor-pointer ${
+                      activa
+                        ? 'bg-teal-600 text-white shadow-sm'
+                        : 'text-gray-600 hover:bg-gray-50'
+                    }`}
+                  >
+                    <span
+                      className={`w-8 h-8 flex items-center justify-center rounded-lg flex-shrink-0 ${
+                        activa ? 'bg-white/15 text-white' : 'bg-gray-100 text-gray-500'
+                      }`}
+                    >
+                      <i className={`${opcion.icono} text-base`}></i>
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold whitespace-nowrap">
+                        {opcion.etiqueta}
+                      </span>
+                      <span
+                        className={`block text-[10px] tabular-nums whitespace-nowrap ${
+                          activa ? 'text-teal-50/90' : 'text-gray-400'
+                        }`}
+                      >
+                        {opcion.detalle}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
-          <SeccionDesviacionReal
-            filas={realFiltrada}
-            resumen={resumenRe}
-            porRuta={rutasReales}
-            totalPos={real.length}
-            rutaActiva={rutaFiltro}
-            onFiltrarRuta={setRutaFiltro}
-            onVerHistorial={abrirHistorial}
-            onExportar={exportarReal}
-          />
+          {seccion === 'proyeccion' ? (
+            <SeccionProyeccionDesviacion
+              filas={proyeccionFiltrada}
+              resumen={resumenProy}
+              totalPos={proyeccion.length}
+              onVerHistorial={abrirHistorial}
+              onExportar={exportarProyeccion}
+            />
+          ) : (
+            <SeccionDesviacionReal
+              filas={realFiltrada}
+              resumen={resumenRe}
+              porRuta={rutasReales}
+              totalPos={real.length}
+              rutaActiva={rutaFiltro}
+              onFiltrarRuta={setRutaFiltro}
+              onVerHistorial={abrirHistorial}
+              onExportar={exportarReal}
+            />
+          )}
 
           <div className="bg-gray-50 border border-gray-200 rounded-xl px-5 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <p className="text-[11px] text-gray-500 leading-relaxed">

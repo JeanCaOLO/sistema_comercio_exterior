@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import Paginacion from '@/components/feature/Paginacion';
+import SeccionPlegable from '@/components/feature/SeccionPlegable';
 import { configNivel, formatearDias, formatearFecha } from '@/lib/desviacionFechas';
 import type {
   FilaDesviacionReal,
@@ -32,10 +33,7 @@ export default function SeccionDesviacionReal({
   const [pagina, setPagina] = useState(1);
   const totalPaginas = Math.max(1, Math.ceil(filas.length / POR_PAGINA));
   const paginaActiva = Math.min(pagina, totalPaginas);
-  const visibles = filas.slice(
-    (paginaActiva - 1) * POR_PAGINA,
-    paginaActiva * POR_PAGINA
-  );
+  const visibles = filas.slice((paginaActiva - 1) * POR_PAGINA, paginaActiva * POR_PAGINA);
 
   useEffect(() => {
     setPagina(1);
@@ -74,7 +72,7 @@ export default function SeccionDesviacionReal({
 
   return (
     <section className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 px-5 py-4 border-b border-gray-100">
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 px-5 py-4">
         <div className="flex items-start gap-3 min-w-0">
           <span className="w-10 h-10 flex items-center justify-center rounded-lg bg-amber-50 text-amber-600 flex-shrink-0">
             <i className="ri-flag-line text-lg"></i>
@@ -83,7 +81,7 @@ export default function SeccionDesviacionReal({
             <h2 className="text-base font-bold text-gray-900">Desviación real</h2>
             <p className="text-xs text-gray-500 mt-0.5 max-w-3xl leading-relaxed">
               Carga Lista Teórica vs ATA: los días que realmente pasaron desde que la carga quedó
-              lista hasta que llegó. Incluye detalle por PO y por ruta logística.
+              lista hasta que llegó. El detalle por ruta logística y por PO se puede plegar.
             </p>
           </div>
         </div>
@@ -96,7 +94,7 @@ export default function SeccionDesviacionReal({
         </button>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 px-5 py-4 bg-gray-50/50 border-b border-gray-100">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 px-5 py-4 bg-gray-50/50 border-y border-gray-100">
         {kpis.map((kpi) => (
           <div key={kpi.titulo} className="bg-white rounded-lg border border-gray-200 p-3">
             <div className="flex items-start justify-between gap-2">
@@ -107,7 +105,9 @@ export default function SeccionDesviacionReal({
                 <p className="text-xl font-bold text-gray-900 mt-0.5 tabular-nums">{kpi.valor}</p>
                 <p className="text-[10px] text-gray-500 mt-0.5">{kpi.detalle}</p>
               </div>
-              <span className={`w-9 h-9 flex items-center justify-center rounded-lg flex-shrink-0 ${kpi.clases}`}>
+              <span
+                className={`w-9 h-9 flex items-center justify-center rounded-lg flex-shrink-0 ${kpi.clases}`}
+              >
                 <i className={`${kpi.icono} text-base`}></i>
               </span>
             </div>
@@ -115,19 +115,17 @@ export default function SeccionDesviacionReal({
         ))}
       </div>
 
-      <div className="px-5 py-4 border-b border-gray-100">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 mb-2.5">
-          <div className="flex items-center gap-2">
-            <i className="ri-route-line text-amber-600"></i>
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-600">
-              Desviación real por ruta logística
-            </h3>
-          </div>
-          <p className="text-[10px] text-gray-400">
-            Tocá una ruta para filtrar las dos secciones
-          </p>
-        </div>
-
+      <SeccionPlegable
+        titulo="Desviación real por ruta logística"
+        descripcion="Tocá una ruta para filtrar la sección"
+        icono="ri-route-line"
+        iconoClases="bg-amber-50 text-amber-600"
+        meta={
+          <span className="px-1.5 py-0.5 rounded bg-gray-100 text-[10px] font-semibold text-gray-500 tabular-nums">
+            {porRuta.length}
+          </span>
+        }
+      >
         {porRuta.length === 0 ? (
           <p className="text-xs text-gray-400 py-4">Sin rutas logísticas en las POs filtradas.</p>
         ) : (
@@ -135,23 +133,39 @@ export default function SeccionDesviacionReal({
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-gray-50 border-y border-gray-200">
-                  <th className="text-left px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">Ruta logística</th>
-                  <th className="text-right px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">POs</th>
-                  <th className="text-right px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">Con ATA</th>
-                  <th className="text-right px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">Promedio</th>
-                  <th className="text-right px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">Máx.</th>
-                  <th className="text-left px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">Tendencia</th>
-                  <th className="text-right px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">Con cambios</th>
+                  <th className="text-left px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                    Ruta logística
+                  </th>
+                  <th className="text-right px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                    POs
+                  </th>
+                  <th className="text-right px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                    Con ATA
+                  </th>
+                  <th className="text-right px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                    Promedio
+                  </th>
+                  <th className="text-right px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                    Máx.
+                  </th>
+                  <th className="text-left px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                    Tendencia
+                  </th>
+                  <th className="text-right px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                    Con cambios
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {porRuta.map((ruta) => {
-                  const activa = rutaActiva && rutaActiva === ruta.ruta;
+                  const activa = Boolean(rutaActiva) && rutaActiva === ruta.ruta;
                   return (
                     <tr
                       key={ruta.ruta}
                       onClick={() => onFiltrarRuta(activa ? '' : ruta.ruta)}
-                      className={`cursor-pointer transition-colors ${activa ? 'bg-teal-50/60' : 'hover:bg-gray-50/70'}`}
+                      className={`cursor-pointer transition-colors ${
+                        activa ? 'bg-teal-50/60' : 'hover:bg-gray-50/70'
+                      }`}
                     >
                       <td className="px-3 py-2.5">
                         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-900 whitespace-nowrap">
@@ -159,9 +173,23 @@ export default function SeccionDesviacionReal({
                           {ruta.ruta}
                         </span>
                       </td>
-                      <td className="px-3 py-2.5 text-right text-xs text-gray-600 tabular-nums whitespace-nowrap">{ruta.pos}</td>
-                      <td className="px-3 py-2.5 text-right text-xs text-gray-600 tabular-nums whitespace-nowrap">{ruta.conAta}</td>
-                      <td className={`px-3 py-2.5 text-right text-xs font-semibold tabular-nums whitespace-nowrap ${ruta.conAta === 0 ? 'text-gray-300' : ruta.promedio > 0 ? 'text-amber-600' : ruta.promedio < 0 ? 'text-emerald-600' : 'text-gray-500'}`}>
+                      <td className="px-3 py-2.5 text-right text-xs text-gray-600 tabular-nums whitespace-nowrap">
+                        {ruta.pos}
+                      </td>
+                      <td className="px-3 py-2.5 text-right text-xs text-gray-600 tabular-nums whitespace-nowrap">
+                        {ruta.conAta}
+                      </td>
+                      <td
+                        className={`px-3 py-2.5 text-right text-xs font-semibold tabular-nums whitespace-nowrap ${
+                          ruta.conAta === 0
+                            ? 'text-gray-300'
+                            : ruta.promedio > 0
+                              ? 'text-amber-600'
+                              : ruta.promedio < 0
+                                ? 'text-emerald-600'
+                                : 'text-gray-500'
+                        }`}
+                      >
                         {ruta.conAta === 0 ? '—' : formatearDias(ruta.promedio)}
                       </td>
                       <td className="px-3 py-2.5 text-right text-xs text-gray-600 tabular-nums whitespace-nowrap">
@@ -169,10 +197,12 @@ export default function SeccionDesviacionReal({
                       </td>
                       <td className="px-3 py-2.5 text-[10px] whitespace-nowrap">
                         <span className="inline-flex items-center gap-0.5 text-amber-600 mr-2">
-                          <i className="ri-arrow-up-line"></i>{ruta.atrasadas}
+                          <i className="ri-arrow-up-line"></i>
+                          {ruta.atrasadas}
                         </span>
                         <span className="inline-flex items-center gap-0.5 text-emerald-600">
-                          <i className="ri-arrow-down-line"></i>{ruta.adelantadas}
+                          <i className="ri-arrow-down-line"></i>
+                          {ruta.adelantadas}
                         </span>
                       </td>
                       <td className="px-3 py-2.5 text-right text-xs font-semibold text-gray-700 tabular-nums whitespace-nowrap">
@@ -185,18 +215,25 @@ export default function SeccionDesviacionReal({
             </table>
           </div>
         )}
-      </div>
+      </SeccionPlegable>
 
-      <div className="px-5 py-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 mb-2.5">
-          <div className="flex items-center gap-2">
-            <i className="ri-list-check-2 text-gray-500"></i>
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-600">
-              Detalle por PO
-            </h3>
-          </div>
+      <SeccionPlegable
+        titulo="Desviación real por PO"
+        descripcion="Una fila por cada orden de compra"
+        icono="ri-list-check-2"
+        iconoClases="bg-slate-100 text-slate-600"
+        meta={
+          <span className="px-1.5 py-0.5 rounded bg-gray-100 text-[10px] font-semibold text-gray-500 tabular-nums">
+            {filas.length} de {totalPos}
+          </span>
+        }
+      >
+        <div className="flex items-center justify-between gap-2 mb-2">
           <p className="text-[10px] text-gray-400">
-            {filas.length} de {totalPos} POs · + se fue más adelante · − se adelantó
+            + se fue más adelante · − se adelantó
+            {rutaActiva && (
+              <span className="ml-1 text-teal-700 font-medium">· ruta: {rutaActiva}</span>
+            )}
           </p>
         </div>
 
@@ -215,15 +252,33 @@ export default function SeccionDesviacionReal({
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-gray-50 border-y border-gray-200">
-                  <th className="text-left px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">Alerta</th>
-                  <th className="text-left px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">PO</th>
-                  <th className="text-left px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">Etapa</th>
-                  <th className="text-left px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">Ruta logística</th>
-                  <th className="text-left px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">CL Teórica</th>
-                  <th className="text-left px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">ATA</th>
-                  <th className="text-right px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">Diferencia</th>
-                  <th className="text-center px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">Cambios</th>
-                  <th className="text-center px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">Historial</th>
+                  <th className="text-left px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                    Alerta
+                  </th>
+                  <th className="text-left px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                    PO
+                  </th>
+                  <th className="text-left px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                    Etapa
+                  </th>
+                  <th className="text-left px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                    Ruta logística
+                  </th>
+                  <th className="text-left px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                    CL Teórica
+                  </th>
+                  <th className="text-left px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                    ATA
+                  </th>
+                  <th className="text-right px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                    Diferencia
+                  </th>
+                  <th className="text-center px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                    Cambios
+                  </th>
+                  <th className="text-center px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                    Historial
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
@@ -238,19 +293,25 @@ export default function SeccionDesviacionReal({
                             En tránsito
                           </span>
                         ) : (
-                          <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-semibold whitespace-nowrap ${nivel.chip}`}>
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-semibold whitespace-nowrap ${nivel.chip}`}
+                          >
                             <span className={`w-1.5 h-1.5 rounded-full ${nivel.punto}`}></span>
                             {nivel.etiqueta}
                           </span>
                         )}
                       </td>
                       <td className="px-2.5 py-2.5">
-                        <span className="font-semibold text-gray-900 whitespace-nowrap">{fila.po}</span>
+                        <span className="font-semibold text-gray-900 whitespace-nowrap">
+                          {fila.po}
+                        </span>
                         <p className="text-[10px] text-gray-400 whitespace-nowrap">
                           {fila.proveedorServicio || 'Sin proveedor'} · {fila.paisDestino || 'Sin país'}
                         </p>
                       </td>
-                      <td className="px-2.5 py-2.5 text-xs text-gray-600 whitespace-nowrap">{fila.etapa || '—'}</td>
+                      <td className="px-2.5 py-2.5 text-xs text-gray-600 whitespace-nowrap">
+                        {fila.etapa || '—'}
+                      </td>
                       <td className="px-2.5 py-2.5 text-xs text-gray-600 whitespace-nowrap">
                         {fila.rutaLogistica || 'Sin ruta'}
                       </td>
@@ -278,7 +339,8 @@ export default function SeccionDesviacionReal({
                           <span className="text-[10px] text-gray-400">—</span>
                         ) : (
                           <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-amber-200 bg-amber-50 text-[10px] font-semibold text-amber-700">
-                            <i className="ri-refresh-line"></i>{fila.cambios + fila.cambiosFechas}
+                            <i className="ri-refresh-line"></i>
+                            {fila.cambios + fila.cambiosFechas}
                           </span>
                         )}
                       </td>
@@ -310,7 +372,7 @@ export default function SeccionDesviacionReal({
             )} de ${filas.length} POs`}
           />
         )}
-      </div>
+      </SeccionPlegable>
 
       <div className="px-5 py-3 bg-gray-50 border-t border-gray-100">
         <p className="text-[10px] text-gray-500 leading-relaxed">

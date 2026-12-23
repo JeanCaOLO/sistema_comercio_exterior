@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import Paginacion from '@/components/feature/Paginacion';
+import SeccionPlegable from '@/components/feature/SeccionPlegable';
 import { configNivel, formatearDias, formatearFecha } from '@/lib/desviacionFechas';
 import type {
   FilaProyeccion,
@@ -21,7 +22,8 @@ function clasesDias(dias: number): string {
   return 'bg-gray-50 text-gray-500 border-gray-200';
 }
 
-function CeldaTramo({ tramo }: { tramo: TramoProyeccion }) {  if (tramo.dias === null) {
+function CeldaTramo({ tramo }: { tramo: TramoProyeccion }) {
+  if (tramo.dias === null) {
     return (
       <span className="inline-flex items-center gap-1 text-[10px] text-gray-300 whitespace-nowrap">
         <i className="ri-subtract-line"></i>sin fecha
@@ -38,14 +40,16 @@ function CeldaTramo({ tramo }: { tramo: TramoProyeccion }) {  if (tramo.dias ===
         title={`${tramo.desdeTexto}: ${formatearFecha(tramo.desde)} → ${tramo.hastaTexto}: ${formatearFecha(tramo.hasta)}`}
         className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-semibold tabular-nums ${clasesDias(tramo.dias)}`}
       >
-        {marca}{Math.abs(tramo.dias)} d
+        {marca}
+        {Math.abs(tramo.dias)} d
       </span>
       {tramo.cambiado && (
         <span
           title={`${cambios} ${cambios === 1 ? 'cambio registrado' : 'cambios registrados'} en ${tramo.corto}`}
           className="inline-flex items-center gap-0.5 text-[9px] font-semibold text-amber-600"
         >
-          <i className="ri-refresh-line"></i>{cambios}
+          <i className="ri-refresh-line"></i>
+          {cambios}
         </span>
       )}
     </div>
@@ -65,10 +69,7 @@ export default function SeccionProyeccionDesviacion({
   const [pagina, setPagina] = useState(1);
   const totalPaginas = Math.max(1, Math.ceil(filas.length / POR_PAGINA));
   const paginaActiva = Math.min(pagina, totalPaginas);
-  const visibles = filas.slice(
-    (paginaActiva - 1) * POR_PAGINA,
-    paginaActiva * POR_PAGINA
-  );
+  const visibles = filas.slice((paginaActiva - 1) * POR_PAGINA, paginaActiva * POR_PAGINA);
 
   useEffect(() => {
     setPagina(1);
@@ -107,7 +108,7 @@ export default function SeccionProyeccionDesviacion({
 
   return (
     <section className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 px-5 py-4 border-b border-gray-100">
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 px-5 py-4">
         <div className="flex items-start gap-3 min-w-0">
           <span className="w-10 h-10 flex items-center justify-center rounded-lg bg-teal-50 text-teal-600 flex-shrink-0">
             <i className="ri-line-chart-line text-lg"></i>
@@ -130,7 +131,7 @@ export default function SeccionProyeccionDesviacion({
         </button>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 px-5 py-4 bg-gray-50/50 border-b border-gray-100">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 px-5 py-4 bg-gray-50/50 border-y border-gray-100">
         {kpis.map((kpi) => (
           <div key={kpi.titulo} className="bg-white rounded-lg border border-gray-200 p-3">
             <div className="flex items-start justify-between gap-2">
@@ -141,7 +142,9 @@ export default function SeccionProyeccionDesviacion({
                 <p className="text-xl font-bold text-gray-900 mt-0.5 tabular-nums">{kpi.valor}</p>
                 <p className="text-[10px] text-gray-500 mt-0.5">{kpi.detalle}</p>
               </div>
-              <span className={`w-9 h-9 flex items-center justify-center rounded-lg flex-shrink-0 ${kpi.clases}`}>
+              <span
+                className={`w-9 h-9 flex items-center justify-center rounded-lg flex-shrink-0 ${kpi.clases}`}
+              >
                 <i className={`${kpi.icono} text-base`}></i>
               </span>
             </div>
@@ -149,46 +152,82 @@ export default function SeccionProyeccionDesviacion({
         ))}
       </div>
 
-      <div className="px-5 py-4 border-b border-gray-100">
-        <div className="flex items-center gap-2 mb-2.5">
-          <i className="ri-stack-line text-teal-600"></i>
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-600">
-            Comportamiento de cada tramo
-          </h3>
-        </div>
+      <SeccionPlegable
+        titulo="Comportamiento de cada tramo"
+        descripcion="Promedio, máximo y cambios registrados por tramo"
+        icono="ri-stack-line"
+        iconoClases="bg-teal-50 text-teal-600"
+        meta={
+          <span className="px-1.5 py-0.5 rounded bg-gray-100 text-[10px] font-semibold text-gray-500 tabular-nums">
+            3 tramos
+          </span>
+        }
+      >
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="bg-gray-50 border-y border-gray-200">
-                <th className="text-left px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">Tramo</th>
-                <th className="text-right px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">POs con datos</th>
-                <th className="text-right px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">Promedio</th>
-                <th className="text-right px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">Máx.</th>
-                <th className="text-right px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">POs cambiadas</th>
-                <th className="text-right px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">Cambios</th>
-                <th className="text-left px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">Tendencia</th>
+                <th className="text-left px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                  Tramo
+                </th>
+                <th className="text-right px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                  POs con datos
+                </th>
+                <th className="text-right px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                  Promedio
+                </th>
+                <th className="text-right px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                  Máx.
+                </th>
+                <th className="text-right px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                  POs cambiadas
+                </th>
+                <th className="text-right px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                  Cambios
+                </th>
+                <th className="text-left px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                  Tendencia
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
               {resumen.porTramo.map((tramo) => (
                 <tr key={tramo.id} className="hover:bg-gray-50/70 transition-colors">
                   <td className="px-3 py-2.5">
-                    <span className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-semibold whitespace-nowrap ${tramo.chip}`}>
+                    <span
+                      className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-semibold whitespace-nowrap ${tramo.chip}`}
+                    >
                       {tramo.corto}
                     </span>
-                    <p className="text-[10px] text-gray-400 mt-0.5 whitespace-nowrap">{tramo.etiqueta}</p>
+                    <p className="text-[10px] text-gray-400 mt-0.5 whitespace-nowrap">
+                      {tramo.etiqueta}
+                    </p>
                   </td>
                   <td className="px-3 py-2.5 text-right text-xs text-gray-600 tabular-nums whitespace-nowrap">
                     {tramo.conDatos}
                   </td>
-                  <td className={`px-3 py-2.5 text-right text-xs font-semibold tabular-nums whitespace-nowrap ${tramo.conDatos === 0 ? 'text-gray-300' : tramo.promedio > 0 ? 'text-amber-600' : tramo.promedio < 0 ? 'text-emerald-600' : 'text-gray-500'}`}>
+                  <td
+                    className={`px-3 py-2.5 text-right text-xs font-semibold tabular-nums whitespace-nowrap ${
+                      tramo.conDatos === 0
+                        ? 'text-gray-300'
+                        : tramo.promedio > 0
+                          ? 'text-amber-600'
+                          : tramo.promedio < 0
+                            ? 'text-emerald-600'
+                            : 'text-gray-500'
+                    }`}
+                  >
                     {tramo.conDatos === 0 ? '—' : formatearDias(tramo.promedio)}
                   </td>
                   <td className="px-3 py-2.5 text-right text-xs text-gray-600 tabular-nums whitespace-nowrap">
                     {tramo.maxima === 0 ? '—' : `${tramo.maxima} d`}
                   </td>
                   <td className="px-3 py-2.5 text-right text-xs tabular-nums whitespace-nowrap">
-                    <span className={tramo.posCambiadas > 0 ? 'font-semibold text-gray-900' : 'text-gray-400'}>
+                    <span
+                      className={
+                        tramo.posCambiadas > 0 ? 'font-semibold text-gray-900' : 'text-gray-400'
+                      }
+                    >
                       {tramo.posCambiadas}
                     </span>
                     <span className="text-gray-300"> / {resumen.pos}</span>
@@ -202,10 +241,12 @@ export default function SeccionProyeccionDesviacion({
                     ) : (
                       <>
                         <span className="inline-flex items-center gap-0.5 text-amber-600 mr-2">
-                          <i className="ri-arrow-up-line"></i>{tramo.atrasan}
+                          <i className="ri-arrow-up-line"></i>
+                          {tramo.atrasan}
                         </span>
                         <span className="inline-flex items-center gap-0.5 text-emerald-600">
-                          <i className="ri-arrow-down-line"></i>{tramo.adelantan}
+                          <i className="ri-arrow-down-line"></i>
+                          {tramo.adelantan}
                         </span>
                       </>
                     )}
@@ -231,17 +272,20 @@ export default function SeccionProyeccionDesviacion({
                   {resumen.maximaTotal === 0 ? '—' : `${resumen.maximaTotal} d`}
                 </td>
                 <td className="px-3 py-2.5 text-right text-xs font-semibold text-gray-800 tabular-nums whitespace-nowrap">
-                  {resumen.conCambios}<span className="text-gray-400 font-normal"> / {resumen.pos}</span>
+                  {resumen.conCambios}
+                  <span className="text-gray-400 font-normal"> / {resumen.pos}</span>
                 </td>
                 <td className="px-3 py-2.5 text-right text-xs font-semibold text-gray-800 tabular-nums whitespace-nowrap">
                   {resumen.cambiosTotales}
                 </td>
                 <td className="px-3 py-2.5 text-[10px] whitespace-nowrap">
                   <span className="inline-flex items-center gap-0.5 text-amber-600 mr-2">
-                    <i className="ri-arrow-up-line"></i>{resumen.atrasadas}
+                    <i className="ri-arrow-up-line"></i>
+                    {resumen.atrasadas}
                   </span>
                   <span className="inline-flex items-center gap-0.5 text-emerald-600 mr-2">
-                    <i className="ri-arrow-down-line"></i>{resumen.adelantadas}
+                    <i className="ri-arrow-down-line"></i>
+                    {resumen.adelantadas}
                   </span>
                   <span className="text-gray-400">= {resumen.enFecha}</span>
                 </td>
@@ -249,20 +293,23 @@ export default function SeccionProyeccionDesviacion({
             </tbody>
           </table>
         </div>
-      </div>
+      </SeccionPlegable>
 
-      <div className="px-5 py-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 mb-2.5">
-          <div className="flex items-center gap-2">
-            <i className="ri-list-check-2 text-gray-500"></i>
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-600">
-              Detalle por PO
-            </h3>
-          </div>
-          <p className="text-[10px] text-gray-400">
-            {filas.length} de {totalPos} POs · + se fue más adelante · − se adelantó
-          </p>
-        </div>
+      <SeccionPlegable
+        titulo="Proyección por PO"
+        descripcion="Los tres tramos de cada orden de compra"
+        icono="ri-list-check-2"
+        iconoClases="bg-slate-100 text-slate-600"
+        meta={
+          <span className="px-1.5 py-0.5 rounded bg-gray-100 text-[10px] font-semibold text-gray-500 tabular-nums">
+            {filas.length} de {totalPos}
+          </span>
+        }
+      >
+        <p className="text-[10px] text-gray-400 mb-2">
+          + se fue más adelante · − se adelantó · el número junto al tramo son los cambios
+          registrados
+        </p>
 
         {filas.length === 0 ? (
           <div className="px-6 py-12 text-center">
@@ -279,15 +326,33 @@ export default function SeccionProyeccionDesviacion({
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-gray-50 border-y border-gray-200">
-                  <th className="text-left px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">Alerta</th>
-                  <th className="text-left px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">PO</th>
-                  <th className="text-left px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">Etapa</th>
-                  <th className="text-left px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">CL Teórica → Validada</th>
-                  <th className="text-left px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">Validada → ATD</th>
-                  <th className="text-left px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">ATD → ETA Var</th>
-                  <th className="text-right px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">Desviación total</th>
-                  <th className="text-center px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">Cambios</th>
-                  <th className="text-center px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">Historial</th>
+                  <th className="text-left px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                    Alerta
+                  </th>
+                  <th className="text-left px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                    PO
+                  </th>
+                  <th className="text-left px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                    Etapa
+                  </th>
+                  <th className="text-left px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                    CL Teórica → Validada
+                  </th>
+                  <th className="text-left px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                    Validada → ATD
+                  </th>
+                  <th className="text-left px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                    ATD → ETA Var
+                  </th>
+                  <th className="text-right px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                    Desviación total
+                  </th>
+                  <th className="text-center px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                    Cambios
+                  </th>
+                  <th className="text-center px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                    Historial
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
@@ -296,13 +361,17 @@ export default function SeccionProyeccionDesviacion({
                   return (
                     <tr key={fila.po} className="hover:bg-gray-50/70 transition-colors">
                       <td className="px-2.5 py-2.5">
-                        <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-semibold whitespace-nowrap ${nivel.chip}`}>
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-semibold whitespace-nowrap ${nivel.chip}`}
+                        >
                           <span className={`w-1.5 h-1.5 rounded-full ${nivel.punto}`}></span>
                           {nivel.etiqueta}
                         </span>
                       </td>
                       <td className="px-2.5 py-2.5">
-                        <span className="font-semibold text-gray-900 whitespace-nowrap">{fila.po}</span>
+                        <span className="font-semibold text-gray-900 whitespace-nowrap">
+                          {fila.po}
+                        </span>
                         <p className="text-[10px] text-gray-400 whitespace-nowrap">
                           {fila.rutaLogistica || 'Sin ruta'} · {fila.paisDestino || 'Sin país'}
                         </p>
@@ -336,7 +405,8 @@ export default function SeccionProyeccionDesviacion({
                           <span className="text-[10px] text-gray-400">—</span>
                         ) : (
                           <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-amber-200 bg-amber-50 text-[10px] font-semibold text-amber-700">
-                            <i className="ri-refresh-line"></i>{fila.cambiosTotales}
+                            <i className="ri-refresh-line"></i>
+                            {fila.cambiosTotales}
                           </span>
                         )}
                       </td>
@@ -368,7 +438,7 @@ export default function SeccionProyeccionDesviacion({
             )} de ${filas.length} POs`}
           />
         )}
-      </div>
+      </SeccionPlegable>
 
       <div className="px-5 py-3 bg-gray-50 border-t border-gray-100">
         <p className="text-[10px] text-gray-500 leading-relaxed">
