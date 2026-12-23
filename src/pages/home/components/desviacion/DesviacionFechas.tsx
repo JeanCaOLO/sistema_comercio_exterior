@@ -1,23 +1,36 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { descargarExcel } from '@/lib/exportar';
+import { descargarExcelHojas } from '@/lib/exportar';
 import {
   calcularDesviaciones,
   cargarHistoricoFechas,
   formatearFecha,
-  resumenDesviacion,
   type DesviacionPo,
   type FilaFotoSupabase,
   type FotoFechas,
-  type NivelDesviacion,
 } from '@/lib/desviacionFechas';
-import TarjetasDesviacion from './TarjetasDesviacion';
-import TablaDesviacion from './TablaDesviacion';
-import PanelDesviacionPorFecha from './PanelDesviacionPorFecha';
+import {
+  calcularDesviacionReal,
+  calcularProyeccion,
+  listarRutas,
+  resumenProyeccion,
+  resumenReal,
+  resumenRealPorRuta,
+} from '@/lib/desviacionProyeccion';
+import SeccionProyeccionDesviacion from './SeccionProyeccionDesviacion';
+import SeccionDesviacionReal from './SeccionDesviacionReal';
 import ModalCargarFotoExcel from './ModalCargarFotoExcel';
 import ModalHistorialDesviacion from './ModalHistorialDesviacion';
 
 interface DesviacionFechasProps {
   usuario: string;
+}
+
+interface FiltroFila {
+  po: string;
+  etapa: string;
+  proveedorServicio: string;
+  rutaLogistica: string;
+  cambiado: boolean;
 }
 
 export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
@@ -26,7 +39,6 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState('');
   const [busqueda, setBusqueda] = useState('');
-  const [nivelFiltro, setNivelFiltro] = useState<NivelDesviacion | 'todos'>('todos');
   const [rutaFiltro, setRutaFiltro] = useState('');
   const [soloCambios, setSoloCambios] = useState(false);
   const [modalCarga, setModalCarga] = useState(false);
@@ -53,67 +65,93 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
   }, [cargar]);
 
   const desviaciones = useMemo(() => calcularDesviaciones(filas), [filas]);
+  const proyeccion = useMemo(() => calcularProyeccion(filas), [filas]);
+  const real = useMemo(() => calcularDesviacionReal(filas), [filas]);
+  const rutas = useMemo(() => listarRutas(proyeccion, real), [proyeccion, real]);
 
-  const rutas = useMemo(() => {
-    const set = new Set<string>();
-    desviaciones.forEach((fila) => {
-      const ruta = fila.rutaLogistica.trim();
-      if (ruta) set.add(ruta);
-    });
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [desviaciones]);
-
-  /** Base según el filtro de ruta: alimenta tarjetas y los demás filtros. */
-  const base = useMemo(
-    () =>
-      rutaFiltro
-        ? desviaciones.filter((fila) => fila.rutaLogistica.trim() === rutaFiltro)
-        : desviaciones,
-    [desviaciones, rutaFiltro]
+  const coincide = useCallback(
+    (fila: FiltroFila, ignorarRuta = false) => {
+      if (!ignorarRuta && rutaFiltro && fila.rutaLogistica.trim() !== rutaFiltro) return false;
+      if (soloCambios && !fila.cambiado) return false;
+      const texto = busqueda.trim().toLowerCase();
+      if (!texto) return true;
+      return [fila.po, fila.etapa, fila.proveedorServicio, fila.rutaLogistica].some((valor) =>
+        String(valor || '').toLowerCase().includes(texto)
+      );
+    },
+    [busqueda, rutaFiltro, soloCambios]
   );
 
-  const resumen = useMemo(() => resumenDesviacion(base, fotos.length), [base, fotos.length]);
+  const proyeccionFiltrada = useMemo(
+    () => proyeccion.filter((fila) => coincide(fila)),
+    [proyeccion, coincide]
+  );
 
-  const filtradas = useMemo(() => {
-    const texto = busqueda.trim().toLowerCase();
-    return base.filter((fila) => {
-      if (nivelFiltro !== 'todos' && fila.nivel !== nivelFiltro) return false;
-      if (soloCambios && fila.totalCambios === 0) return false;
-      if (!texto) return true;
-      return (
-        fila.po.toLowerCase().includes(texto) ||
-        fila.proveedorServicio.toLowerCase().includes(texto) ||
-        fila.etapa.toLowerCase().includes(texto) ||
-        fila.rutaLogistica.toLowerCase().includes(texto)
-      );
-    });
-  }, [base, nivelFiltro, soloCambios, busqueda]);
+  const realFiltrada = useMemo(() => real.filter((fila) => coincide(fila)), [real, coincide]);
 
-  const ultimaFoto = fotos.length > 0 ? fotos[fotos.length - 1] : null;
+  /** Rutas con el resto de los filtros aplicados, para poder cambiar de ruta desde la tabla. */
+  const realSinRuta = useMemo(
+    () => real.filter((fila) => coincide(fila, true)),
+    [real, coincide]
+  );
 
-  const exportar = () => {
-    const datos = filtradas.map((fila) => {
-      const base: Record<string, string | number> = {
+  const resumenProy = useMemo(() => resumenProyeccion(proyeccionFiltrada), [proyeccionFiltrada]);
+  const resumenRe = useMemo(() => resumenReal(realFiltrada), [realFiltrada]);
+  const rutasReales = useMemo(() => resumenRealPorRuta(realSinRuta), [realSinRuta]);
+
+  const abrirHistorial = (po: string) => {
+    const clave = String(po).trim().toUpperCase();
+    const fila = desviaciones.find(
+      (item) => String(item.po).trim().toUpperCase() === clave
+    );
+    if (fila) setHistorial(fila);
+  };
+
+  const exportarProyeccion = () => {
+    const datos = proyeccionFiltrada.map((fila) => {
+      const base: Record<string, unknown> = {
         PO: fila.po,
         Etapa: fila.etapa,
-        'Proveedor de Servicio': fila.proveedorServicio,
         'Ruta Logística': fila.rutaLogistica,
         'País Destino': fila.paisDestino,
         Fotos: fila.fotos,
       };
-      fila.campos.forEach((campo) => {
-        base[`${campo.etiqueta} — Primera`] = formatearFecha(campo.inicial);
-        base[`${campo.etiqueta} — Última`] = formatearFecha(campo.final);
-        base[`${campo.etiqueta} — Cambios`] = campo.cambios;
-        base[`${campo.etiqueta} — Días`] = campo.dias;
+      fila.tramos.forEach((tramo) => {
+        base[`${tramo.desdeTexto} → ${tramo.hastaTexto} (días)`] = tramo.dias ?? '';
+        base[`${tramo.desdeTexto} → ${tramo.hastaTexto} (cambios)`] =
+          tramo.cambios + tramo.cambiosFechas;
       });
-      base['Cambios totales'] = fila.totalCambios;
-      base['Desviación (días)'] = fila.desviacionDias;
-      base['Alerta'] = fila.nivel;
+      base['Desviación total (días)'] = fila.diasTotal ?? '';
+      base['Tramos medidos'] = `${fila.tramosMedidos} de 3`;
+      base['Cambios totales'] = fila.cambiosTotales;
+      base['Primera foto'] = formatearFecha(fila.ultimaFoto);
       return base;
     });
-    descargarExcel(`desviacion-fechas-${new Date().toISOString().slice(0, 10)}.xlsx`, datos);
+    descargarExcelHojas(`proyeccion-desviacion-${new Date().toISOString().slice(0, 10)}.xlsx`, [
+      { nombre: 'Proyección', filas: datos },
+    ]);
   };
+
+  const exportarReal = () => {
+    const datos = realFiltrada.map((fila) => ({
+      PO: fila.po,
+      Etapa: fila.etapa,
+      'Ruta Logística': fila.rutaLogistica,
+      'País Destino': fila.paisDestino,
+      'CL Teórica': formatearFecha(fila.cargaListaTeorica),
+      ATA: fila.ata ? formatearFecha(fila.ata) : 'Pendiente',
+      'Diferencia (días)': fila.dias ?? '',
+      'Cambios de la diferencia': fila.cambios,
+      'Cambios de fechas': fila.cambiosFechas,
+      Estado: fila.pendiente ? 'En tránsito' : fila.nivel,
+    }));
+    descargarExcelHojas(`desviacion-real-${new Date().toISOString().slice(0, 10)}.xlsx`, [
+      { nombre: 'Desviación real', filas: datos },
+    ]);
+  };
+
+  const ultimaFoto = fotos.length > 0 ? fotos[fotos.length - 1] : null;
+  const filtrosActivos = Boolean(busqueda.trim() || rutaFiltro || soloCambios);
 
   return (
     <div className="p-6 lg:p-8 space-y-6">
@@ -125,8 +163,10 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
           <div>
             <h1 className="text-2xl font-bold text-gray-900">Desviación de Fechas</h1>
             <p className="text-sm text-gray-500 mt-0.5 max-w-3xl">
-              Cada carga del Excel de POs Activas guarda una foto del día. Acá ves cuántas veces cambió la
-              fecha de cada PO, cuántos días se movió y en qué semáforo cae.
+              Dos lecturas del mismo histórico de fotos: la <strong className="font-semibold text-gray-700">proyección</strong>{' '}
+              (Carga Lista Teórica → Validada → ATD → ETA Variable) y la{' '}
+              <strong className="font-semibold text-gray-700">desviación real</strong> (Carga Lista
+              Teórica vs ATA).
             </p>
           </div>
         </div>
@@ -136,13 +176,6 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
             className="px-3 py-2 border border-gray-300 text-gray-700 rounded-lg text-sm font-medium hover:bg-gray-50 transition-colors whitespace-nowrap cursor-pointer"
           >
             <i className="ri-refresh-line mr-1.5"></i>Actualizar
-          </button>
-          <button
-            onClick={exportar}
-            disabled={filtradas.length === 0}
-            className="px-3 py-2 border border-gray-300 text-gray-700 rounded-lg text-sm font-medium hover:bg-gray-50 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            <i className="ri-download-2-line mr-1.5"></i>Excel
           </button>
           <button
             onClick={() => setModalCarga(true)}
@@ -178,7 +211,7 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
           <h2 className="text-lg font-semibold text-gray-900 mt-4">Todavía no hay fotos guardadas</h2>
           <p className="text-sm text-gray-500 mt-1 max-w-lg mx-auto">
             Cargá el Excel de POs Activas para guardar la primera foto. A partir de la segunda carga
-            diaria empieza a calcularse la desviación de fechas.
+            se empiezan a registrar los días de diferencia y los cambios de cada tramo.
           </p>
           <button
             onClick={() => setModalCarga(true)}
@@ -189,61 +222,126 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
 
           <div className="mt-8 max-w-2xl mx-auto text-left bg-gray-50/70 border border-gray-100 rounded-xl p-4">
             <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-2">
-              Cómo funciona el semáforo
+              Qué se mide
             </p>
             <ul className="space-y-1.5">
-              <li className="flex items-center gap-2 text-xs text-gray-600">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
-                0 a 7 días de desviación
+              <li className="flex items-start gap-2 text-xs text-gray-600">
+                <i className="ri-time-line text-teal-600 mt-0.5"></i>
+                Proyección: CL Teórica → CL Validada, CL Validada → ATD y ATD → ETA Variable. La suma
+                de los tres tramos es la desviación total proyectada.
               </li>
-              <li className="flex items-center gap-2 text-xs text-gray-600">
-                <span className="w-2.5 h-2.5 rounded-full bg-lime-400"></span>
-                8 a 14 días
-              </li>
-              <li className="flex items-center gap-2 text-xs text-gray-600">
-                <span className="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
-                15 a 22 días
-              </li>
-              <li className="flex items-center gap-2 text-xs text-gray-600">
-                <span className="w-2.5 h-2.5 rounded-full bg-red-500"></span>
-                más de 22 días
+              <li className="flex items-start gap-2 text-xs text-gray-600">
+                <i className="ri-flag-line text-amber-600 mt-0.5"></i>
+                Real: CL Teórica → ATA, con detalle por PO y por ruta logística.
               </li>
             </ul>
             <p className="text-[11px] text-gray-400 mt-3 leading-relaxed">
-              También se guarda la foto automáticamente cuando cargás el Excel en Proyección de Carga o en
+              La foto también se guarda automáticamente al cargar el Excel en Proyección de Carga o en
               Asignación de Agentes de Carga.
             </p>
           </div>
         </div>
       ) : (
         <>
-          <TarjetasDesviacion
-            resumen={resumen}
-            filas={base}
-            nivelActivo={nivelFiltro}
-            onNivel={setNivelFiltro}
+          <div className="bg-white rounded-xl border border-gray-200 px-4 py-3">
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-8 h-8 flex items-center justify-center rounded-lg bg-gray-100 text-gray-600 flex-shrink-0">
+                  <i className="ri-filter-3-line"></i>
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-gray-900">Filtros del reporte</p>
+                  <p className="text-[11px] text-gray-500">
+                    {proyeccionFiltrada.length} POs en proyección · {realFiltrada.length} en desviación real
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                <div className="relative min-w-0">
+                  <i className="ri-route-line absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none"></i>
+                  <select
+                    value={rutaFiltro}
+                    onChange={(e) => setRutaFiltro(e.target.value)}
+                    className={`w-full sm:w-52 pl-8 pr-7 py-2 text-sm border rounded-lg focus:outline-none focus:ring-1 focus:ring-teal-500 focus:border-teal-500 bg-white cursor-pointer ${
+                      rutaFiltro ? 'border-teal-500 text-teal-800 font-medium' : 'border-gray-300 text-gray-700'
+                    }`}
+                  >
+                    <option value="">Todas las rutas</option>
+                    {rutas.map((ruta) => (
+                      <option key={ruta} value={ruta}>
+                        {ruta}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="relative">
+                  <i className="ri-search-line absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
+                  <input
+                    type="text"
+                    value={busqueda}
+                    onChange={(e) => setBusqueda(e.target.value)}
+                    placeholder="Buscar PO, proveedor o etapa"
+                    className="w-full sm:w-64 pl-8 pr-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-teal-500 focus:border-teal-500"
+                  />
+                </div>
+                <button
+                  onClick={() => setSoloCambios(!soloCambios)}
+                  className={`px-3 py-2 rounded-lg text-xs font-medium border whitespace-nowrap transition-colors cursor-pointer ${
+                    soloCambios
+                      ? 'bg-teal-600 text-white border-teal-600'
+                      : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
+                  }`}
+                >
+                  <i className={`${soloCambios ? 'ri-filter-fill' : 'ri-filter-line'} mr-1.5`}></i>
+                  Solo con cambios
+                </button>
+                {filtrosActivos && (
+                  <button
+                    onClick={() => {
+                      setBusqueda('');
+                      setRutaFiltro('');
+                      setSoloCambios(false);
+                    }}
+                    className="px-2 py-2 rounded-lg text-xs font-medium text-gray-500 border border-gray-300 hover:bg-gray-50 whitespace-nowrap transition-colors cursor-pointer"
+                  >
+                    <i className="ri-close-line mr-1"></i>Limpiar
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <SeccionProyeccionDesviacion
+            filas={proyeccionFiltrada}
+            resumen={resumenProy}
+            totalPos={proyeccion.length}
+            onVerHistorial={abrirHistorial}
+            onExportar={exportarProyeccion}
           />
 
-          <TablaDesviacion
-            filas={filtradas}
-            total={base.length}
-            busqueda={busqueda}
-            soloCambios={soloCambios}
-            rutas={rutas}
-            rutaFiltro={rutaFiltro}
-            onBuscar={setBusqueda}
-            onSoloCambios={setSoloCambios}
-            onRuta={setRutaFiltro}
-            onVerHistorial={setHistorial}
+          <SeccionDesviacionReal
+            filas={realFiltrada}
+            resumen={resumenRe}
+            porRuta={rutasReales}
+            totalPos={real.length}
+            rutaActiva={rutaFiltro}
+            onFiltrarRuta={setRutaFiltro}
+            onVerHistorial={abrirHistorial}
+            onExportar={exportarReal}
           />
-
-          <PanelDesviacionPorFecha filas={filtradas} />
 
           <div className="bg-gray-50 border border-gray-200 rounded-xl px-5 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <p className="text-[11px] text-gray-500 leading-relaxed">
               {fotos.length} fotos registradas
-              {ultimaFoto && <> · última el <span className="font-medium text-gray-700">{formatearFecha(ultimaFoto.fechaCorte)}</span> ({ultimaFoto.archivo})</>}
-              {' '}· La desviación se mide contra la primera foto de cada PO.
+              {ultimaFoto && (
+                <>
+                  {' '}· última el{' '}
+                  <span className="font-medium text-gray-700">{formatearFecha(ultimaFoto.fechaCorte)}</span>{' '}
+                  ({ultimaFoto.archivo})
+                </>
+              )}
+              {' '}· cada PO se mide con su fecha más reciente registrada.
             </p>
             <button
               onClick={() => setModalCarga(true)}
@@ -267,9 +365,7 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
         />
       )}
 
-      {historial && (
-        <ModalHistorialDesviacion fila={historial} onClose={() => setHistorial(null)} />
-      )}
+      {historial && <ModalHistorialDesviacion fila={historial} onClose={() => setHistorial(null)} />}
     </div>
   );
 }

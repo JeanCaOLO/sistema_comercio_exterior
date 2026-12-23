@@ -462,8 +462,7 @@ export interface FilaFotoSupabase {
   carga_lista_validada: string | null;
 }
 
-function mapearFila(fila: Record<string, unknown>): FilaFotoSupabase {
-  return {
+function mapearFila(fila: Record<string, unknown>): FilaFotoSupabase {  return {
     foto_id: String(fila.foto_id ?? ''),
     fecha_corte: String(fila.fecha_corte ?? '').slice(0, 10),
     po: String(fila.po ?? ''),
@@ -482,6 +481,32 @@ function mapearFila(fila: Record<string, unknown>): FilaFotoSupabase {
     carga_lista_teorica: (fila.carga_lista_teorica as string | null) ?? null,
     carga_lista_validada: (fila.carga_lista_validada as string | null) ?? null,
   };
+}
+
+/**
+ * La configuración del reporte usa ids en camelCase, pero la fila guardada
+ * trae las fechas con el nombre real de la columna (snake_case).
+ */
+export const COLUMNA_POR_CAMPO: Record<CampoDesviacionId, keyof FilaFotoSupabase> = {
+  etdInicial: 'etd_inicial',
+  etdVariable: 'etd_variable',
+  atd: 'atd',
+  etaInicial: 'eta_inicial',
+  etaVariable: 'eta_variable',
+  ata: 'ata',
+  cargaListaTeorica: 'carga_lista_teorica',
+  cargaListaValidada: 'carga_lista_validada',
+};
+
+/** Devuelve la fecha (YYYY-MM-DD) de una fila para el campo pedido. */
+export function fechaDeFila(
+  fila: FilaFotoSupabase,
+  campo: CampoDesviacionId
+): string | null {
+  const valor = fila[COLUMNA_POR_CAMPO[campo]];
+  if (typeof valor !== 'string') return null;
+  const limpio = valor.trim().slice(0, 10);
+  return limpio.length === 10 ? limpio : null;
 }
 
 /**
@@ -695,7 +720,7 @@ export function calcularDesviaciones(filas: FilaFotoSupabase[]): DesviacionPo[] 
 
     const campos: DesviacionCampo[] = CAMPOS_DESVIACION.map((config) => {
       const serie = orden
-        .map((f) => ({ corte: f.fecha_corte, valor: (f[config.id] as string | null) || null }))
+        .map((f) => ({ corte: f.fecha_corte, valor: fechaDeFila(f, config.id) }))
         .filter((punto) => Boolean(punto.valor));
 
       let cambios = 0;
