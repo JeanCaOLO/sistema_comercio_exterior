@@ -326,27 +326,29 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
       ) : (
         <>
           <div className="bg-white rounded-xl border border-gray-200 px-4 py-3">
-            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-              <div className="flex items-center gap-2 min-w-0">
+            <div className="flex flex-wrap items-start gap-3">
+              <div className="flex items-center gap-2 flex-shrink-0">
                 <span className="w-8 h-8 flex items-center justify-center rounded-lg bg-gray-100 text-gray-600 flex-shrink-0">
                   <i className="ri-filter-3-line"></i>
                 </span>
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold text-gray-900">Filtros del reporte</p>
-                  <p className="text-[11px] text-gray-500">
+                  <p className="text-sm font-semibold text-gray-900 whitespace-nowrap">
+                    Filtros del reporte
+                  </p>
+                  <p className="text-[11px] text-gray-500 max-w-[260px] leading-snug">
                     Aplican a las dos subpestañas · {proyeccionFiltrada.length} POs en proyección ·{' '}
                     {realFiltrada.length} en desviación real
                   </p>
                 </div>
               </div>
 
-              <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-                <div className="relative min-w-0">
+              <div className="flex flex-1 flex-wrap items-center gap-2 min-w-0 xl:justify-end">
+                <div className="relative w-40 sm:w-44 shrink min-w-0">
                   <i className="ri-route-line absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none"></i>
                   <select
                     value={rutaFiltro}
                     onChange={(e) => setRutaFiltro(e.target.value)}
-                    className={`w-full sm:w-52 pl-8 pr-7 py-2 text-sm border rounded-lg focus:outline-none focus:ring-1 focus:ring-teal-500 focus:border-teal-500 bg-white cursor-pointer ${
+                    className={`w-full pl-8 pr-7 py-2 text-sm border rounded-lg focus:outline-none focus:ring-1 focus:ring-teal-500 focus:border-teal-500 bg-white cursor-pointer ${
                       rutaFiltro ? 'border-teal-500 text-teal-800 font-medium' : 'border-gray-300 text-gray-700'
                     }`}
                   >
@@ -358,12 +360,12 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
                     ))}
                   </select>
                 </div>
-                <div className="relative min-w-0">
+                <div className="relative w-44 shrink min-w-0">
                   <i className="ri-truck-line absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none"></i>
                   <select
                     value={proveedorFiltro}
                     onChange={(e) => setProveedorFiltro(e.target.value)}
-                    className={`w-full sm:w-52 pl-8 pr-7 py-2 text-sm border rounded-lg focus:outline-none focus:ring-1 focus:ring-teal-500 focus:border-teal-500 bg-white cursor-pointer ${
+                    className={`w-full pl-8 pr-7 py-2 text-sm border rounded-lg focus:outline-none focus:ring-1 focus:ring-teal-500 focus:border-teal-500 bg-white cursor-pointer ${
                       proveedorFiltro
                         ? 'border-teal-500 text-teal-800 font-medium'
                         : 'border-gray-300 text-gray-700'
@@ -377,14 +379,14 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
                     ))}
                   </select>
                 </div>
-                <div className="relative">
+                <div className="relative w-52 basis-52 grow sm:grow-0 min-w-0">
                   <i className="ri-search-line absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
                   <input
                     type="text"
                     value={busqueda}
                     onChange={(e) => setBusqueda(e.target.value)}
                     placeholder="Buscar PO, proveedor o etapa"
-                    className="w-full sm:w-64 pl-8 pr-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-teal-500 focus:border-teal-500"
+                    className="w-full pl-8 pr-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-teal-500 focus:border-teal-500"
                   />
                 </div>
                 <button
