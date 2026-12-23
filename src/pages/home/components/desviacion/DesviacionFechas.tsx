@@ -11,10 +11,11 @@ import {
 import {
   calcularDesviacionReal,
   calcularProyeccion,
+  listarProveedores,
   listarRutas,
   resumenProyeccion,
   resumenReal,
-  resumenRealPorRuta,
+  resumenRealPorProveedor,
 } from '@/lib/desviacionProyeccion';
 import SeccionProyeccionDesviacion from './SeccionProyeccionDesviacion';
 import SeccionDesviacionReal from './SeccionDesviacionReal';
@@ -58,6 +59,7 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
   const [error, setError] = useState('');
   const [busqueda, setBusqueda] = useState('');
   const [rutaFiltro, setRutaFiltro] = useState('');
+  const [proveedorFiltro, setProveedorFiltro] = useState('');
   const [soloCambios, setSoloCambios] = useState(false);
   const [soloSobreTransito, setSoloSobreTransito] = useState(false);
   const [clDesde, setClDesde] = useState('');
@@ -92,6 +94,10 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
   const proyeccion = useMemo(() => calcularProyeccion(filas), [filas]);
   const real = useMemo(() => calcularDesviacionReal(filas), [filas]);
   const rutas = useMemo(() => listarRutas(proyeccion, real), [proyeccion, real]);
+  const proveedores = useMemo(
+    () => listarProveedores(proyeccion, real),
+    [proyeccion, real]
+  );
   const hayClTeorica = useMemo(
     () => proyeccion.some((fila) => Boolean(fila.cargaListaTeorica)),
     [proyeccion]
@@ -118,6 +124,7 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
   const coincide = useCallback(
     (fila: FiltroFila, sobreTransito: boolean, ignorarRuta = false) => {
       if (!ignorarRuta && rutaFiltro && fila.rutaLogistica.trim() !== rutaFiltro) return false;
+      if (proveedorFiltro && fila.proveedorServicio.trim() !== proveedorFiltro) return false;
       if (soloCambios && !fila.cambiado) return false;
       if (soloSobreTransito && !sobreTransito) return false;
       if (!dentroDeRango(fila.cargaListaTeorica, clDesde, clHasta)) return false;
@@ -128,7 +135,17 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
         String(valor || '').toLowerCase().includes(texto)
       );
     },
-    [busqueda, rutaFiltro, soloCambios, soloSobreTransito, clDesde, clHasta, emisionDesde, emisionHasta]
+    [
+      busqueda,
+      rutaFiltro,
+      proveedorFiltro,
+      soloCambios,
+      soloSobreTransito,
+      clDesde,
+      clHasta,
+      emisionDesde,
+      emisionHasta,
+    ]
   );
 
   const proyeccionFiltrada = useMemo(
@@ -141,15 +158,12 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
     [real, coincide, posSobreTransito]
   );
 
-  /** Rutas con el resto de los filtros aplicados, para poder cambiar de ruta desde la tabla. */
-  const realSinRuta = useMemo(
-    () => real.filter((fila) => coincide(fila, posSobreTransito.has(clavePo(fila.po)), true)),
-    [real, coincide, posSobreTransito]
-  );
-
   const resumenProy = useMemo(() => resumenProyeccion(proyeccionFiltrada), [proyeccionFiltrada]);
   const resumenRe = useMemo(() => resumenReal(realFiltrada), [realFiltrada]);
-  const rutasReales = useMemo(() => resumenRealPorRuta(realSinRuta), [realSinRuta]);
+  const proveedoresReales = useMemo(
+    () => resumenRealPorProveedor(realFiltrada),
+    [realFiltrada]
+  );
 
   const abrirHistorial = (po: string) => {
     const clave = String(po).trim().toUpperCase();
@@ -212,6 +226,7 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
   const filtrosActivos = Boolean(
     busqueda.trim() ||
       rutaFiltro ||
+      proveedorFiltro ||
       soloCambios ||
       soloSobreTransito ||
       clDesde ||
@@ -299,7 +314,7 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
               </li>
               <li className="flex items-start gap-2 text-xs text-gray-600">
                 <i className="ri-flag-line text-amber-600 mt-0.5"></i>
-                Real: CL Teórica → ATA, con detalle por PO y por ruta logística.
+                Real: CL Teórica → ATA, con detalle por PO y por proveedor.
               </li>
             </ul>
             <p className="text-[11px] text-gray-400 mt-3 leading-relaxed">
@@ -339,6 +354,25 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
                     {rutas.map((ruta) => (
                       <option key={ruta} value={ruta}>
                         {ruta}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="relative min-w-0">
+                  <i className="ri-truck-line absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none"></i>
+                  <select
+                    value={proveedorFiltro}
+                    onChange={(e) => setProveedorFiltro(e.target.value)}
+                    className={`w-full sm:w-52 pl-8 pr-7 py-2 text-sm border rounded-lg focus:outline-none focus:ring-1 focus:ring-teal-500 focus:border-teal-500 bg-white cursor-pointer ${
+                      proveedorFiltro
+                        ? 'border-teal-500 text-teal-800 font-medium'
+                        : 'border-gray-300 text-gray-700'
+                    }`}
+                  >
+                    <option value="">Todos los proveedores</option>
+                    {proveedores.map((proveedor) => (
+                      <option key={proveedor} value={proveedor}>
+                        {proveedor}
                       </option>
                     ))}
                   </select>
@@ -392,6 +426,7 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
                     onClick={() => {
                       setBusqueda('');
                       setRutaFiltro('');
+                      setProveedorFiltro('');
                       setSoloCambios(false);
                       setSoloSobreTransito(false);
                       setClDesde('');
@@ -441,8 +476,8 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
                 }}
               />
               <p className="text-[10px] text-gray-400 leading-relaxed self-center sm:col-span-2 xl:col-span-1">
-                Las dos fechas se pueden combinar con la ruta, la búsqueda, el filtro de cambios y el
-                de tránsito. Si una PO no tiene la fecha cargada, queda fuera al usar ese rango. El
+                Las dos fechas se pueden combinar con la ruta, el proveedor, la búsqueda, el filtro de
+                cambios y el de tránsito. Si una PO no tiene la fecha cargada, queda fuera al usar ese rango. El
                 filtro de tránsito solo cuenta POs con puerto de embarque y ATD → ETA Variable
                 medidos.
               </p>
@@ -514,10 +549,9 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
             <SeccionDesviacionReal
               filas={realFiltrada}
               resumen={resumenRe}
-              porRuta={rutasReales}
+              porProveedor={proveedoresReales}
               totalPos={real.length}
               rutaActiva={rutaFiltro}
-              onFiltrarRuta={setRutaFiltro}
               onVerHistorial={abrirHistorial}
               onExportar={exportarReal}
             />

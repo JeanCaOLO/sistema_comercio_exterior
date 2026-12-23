@@ -654,6 +654,71 @@ export function resumenRealPorRuta(rows: FilaDesviacionReal[]): ResumenRutaReal[
   return resultado.sort((a, b) => Math.abs(b.promedio) - Math.abs(a.promedio) || b.pos - a.pos);
 }
 
+export interface ResumenProveedorReal {
+  proveedor: string;
+  pos: number;
+  conAta: number;
+  pendientes: number;
+  promedio: number;
+  maxima: number;
+  atrasadas: number;
+  adelantadas: number;
+  conCambios: number;
+  cambiosTotales: number;
+  /** Rutas logísticas del proveedor, con su propia desviación real. */
+  rutas: ResumenRutaReal[];
+}
+
+/** Desviación real agrupada por proveedor de servicio, con el detalle de sus rutas. */
+export function resumenRealPorProveedor(rows: FilaDesviacionReal[]): ResumenProveedorReal[] {
+  const mapa = new Map<string, FilaDesviacionReal[]>();
+
+  rows.forEach((fila) => {
+    const proveedor = fila.proveedorServicio.trim() || 'Sin proveedor';
+    if (!mapa.has(proveedor)) mapa.set(proveedor, []);
+    mapa.get(proveedor)!.push(fila);
+  });
+
+  const resultado: ResumenProveedorReal[] = [];
+  mapa.forEach((lista, proveedor) => {
+    const resumen = resumenReal(lista);
+    resultado.push({
+      proveedor,
+      pos: lista.length,
+      conAta: resumen.conAta,
+      pendientes: resumen.pendientes,
+      promedio: resumen.promedio,
+      maxima: resumen.maxima,
+      atrasadas: resumen.atrasadas,
+      adelantadas: resumen.adelantadas,
+      conCambios: resumen.conCambios,
+      cambiosTotales: resumen.cambiosTotales,
+      rutas: resumenRealPorRuta(lista),
+    });
+  });
+
+  return resultado.sort(
+    (a, b) => Math.abs(b.promedio) - Math.abs(a.promedio) || b.pos - a.pos
+  );
+}
+
+/** Devuelve los proveedores de servicio únicos de las dos secciones. */
+export function listarProveedores(
+  proyeccion: FilaProyeccion[],
+  real: FilaDesviacionReal[]
+): string[] {
+  const set = new Set<string>();
+  proyeccion.forEach((fila) => {
+    const proveedor = fila.proveedorServicio.trim();
+    if (proveedor) set.add(proveedor);
+  });
+  real.forEach((fila) => {
+    const proveedor = fila.proveedorServicio.trim();
+    if (proveedor) set.add(proveedor);
+  });
+  return Array.from(set).sort((a, b) => a.localeCompare(b));
+}
+
 /** Devuelve las rutas logísticas únicas de las dos secciones. */
 export function listarRutas(
   proyeccion: FilaProyeccion[],

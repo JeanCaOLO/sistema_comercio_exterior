@@ -1,20 +1,19 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import Paginacion from '@/components/feature/Paginacion';
 import SeccionPlegable from '@/components/feature/SeccionPlegable';
 import { configNivel, formatearDias, formatearFecha } from '@/lib/desviacionFechas';
 import type {
   FilaDesviacionReal,
+  ResumenProveedorReal,
   ResumenReal,
-  ResumenRutaReal,
 } from '@/lib/desviacionProyeccion';
 
 interface SeccionDesviacionRealProps {
   filas: FilaDesviacionReal[];
   resumen: ResumenReal;
-  porRuta: ResumenRutaReal[];
+  porProveedor: ResumenProveedorReal[];
   totalPos: number;
   rutaActiva: string;
-  onFiltrarRuta: (ruta: string) => void;
   onVerHistorial: (po: string) => void;
   onExportar: () => void;
 }
@@ -22,15 +21,23 @@ interface SeccionDesviacionRealProps {
 export default function SeccionDesviacionReal({
   filas,
   resumen,
-  porRuta,
+  porProveedor,
   totalPos,
   rutaActiva,
-  onFiltrarRuta,
   onVerHistorial,
   onExportar,
 }: SeccionDesviacionRealProps) {
   const POR_PAGINA = 50;
   const [pagina, setPagina] = useState(1);
+  const [proveedoresAbiertos, setProveedoresAbiertos] = useState<string[]>([]);
+
+  const alternarProveedor = (proveedor: string) => {
+    setProveedoresAbiertos((prev) =>
+      prev.includes(proveedor)
+        ? prev.filter((item) => item !== proveedor)
+        : [...prev, proveedor]
+    );
+  };
   const totalPaginas = Math.max(1, Math.ceil(filas.length / POR_PAGINA));
   const paginaActiva = Math.min(pagina, totalPaginas);
   const visibles = filas.slice((paginaActiva - 1) * POR_PAGINA, paginaActiva * POR_PAGINA);
@@ -81,7 +88,7 @@ export default function SeccionDesviacionReal({
             <h2 className="text-base font-bold text-gray-900">Desviación real</h2>
             <p className="text-xs text-gray-500 mt-0.5 max-w-3xl leading-relaxed">
               Carga Lista Teórica vs ATA: los días que realmente pasaron desde que la carga quedó
-              lista hasta que llegó. El detalle por ruta logística y por PO se puede plegar.
+              lista hasta que llegó. El detalle por proveedor y por PO se puede plegar.
             </p>
           </div>
         </div>
@@ -116,25 +123,27 @@ export default function SeccionDesviacionReal({
       </div>
 
       <SeccionPlegable
-        titulo="Desviación real por ruta logística"
-        descripcion="Tocá una ruta para filtrar la sección"
-        icono="ri-route-line"
-        iconoClases="bg-amber-50 text-amber-600"
+        titulo="Desviación real por proveedor"
+        descripcion="Desplegá un proveedor para ver sus rutas logísticas"
+        icono="ri-truck-line"
+        iconoClases="bg-indigo-50 text-indigo-600"
         meta={
           <span className="px-1.5 py-0.5 rounded bg-gray-100 text-[10px] font-semibold text-gray-500 tabular-nums">
-            {porRuta.length}
+            {porProveedor.length}
           </span>
         }
       >
-        {porRuta.length === 0 ? (
-          <p className="text-xs text-gray-400 py-4">Sin rutas logísticas en las POs filtradas.</p>
+        {porProveedor.length === 0 ? (
+          <p className="text-xs text-gray-400 py-4">
+            Sin proveedores de servicio en las POs filtradas.
+          </p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-gray-50 border-y border-gray-200">
                   <th className="text-left px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
-                    Ruta logística
+                    Proveedor
                   </th>
                   <th className="text-right px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
                     POs
@@ -154,61 +163,171 @@ export default function SeccionDesviacionReal({
                   <th className="text-right px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
                     Con cambios
                   </th>
+                  <th className="text-center px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                    Rutas
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {porRuta.map((ruta) => {
-                  const activa = Boolean(rutaActiva) && rutaActiva === ruta.ruta;
+                {porProveedor.map((proveedor) => {
+                  const abierto = proveedoresAbiertos.includes(proveedor.proveedor);
                   return (
-                    <tr
-                      key={ruta.ruta}
-                      onClick={() => onFiltrarRuta(activa ? '' : ruta.ruta)}
-                      className={`cursor-pointer transition-colors ${
-                        activa ? 'bg-teal-50/60' : 'hover:bg-gray-50/70'
-                      }`}
-                    >
-                      <td className="px-3 py-2.5">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-900 whitespace-nowrap">
-                          {activa && <i className="ri-filter-fill text-teal-600"></i>}
-                          {ruta.ruta}
-                        </span>
-                      </td>
-                      <td className="px-3 py-2.5 text-right text-xs text-gray-600 tabular-nums whitespace-nowrap">
-                        {ruta.pos}
-                      </td>
-                      <td className="px-3 py-2.5 text-right text-xs text-gray-600 tabular-nums whitespace-nowrap">
-                        {ruta.conAta}
-                      </td>
-                      <td
-                        className={`px-3 py-2.5 text-right text-xs font-semibold tabular-nums whitespace-nowrap ${
-                          ruta.conAta === 0
-                            ? 'text-gray-300'
-                            : ruta.promedio > 0
-                              ? 'text-amber-600'
-                              : ruta.promedio < 0
-                                ? 'text-emerald-600'
-                                : 'text-gray-500'
+                    <Fragment key={proveedor.proveedor}>
+                      <tr
+                        onClick={() => alternarProveedor(proveedor.proveedor)}
+                        className={`cursor-pointer transition-colors ${
+                          abierto ? 'bg-indigo-50/40' : 'hover:bg-gray-50/70'
                         }`}
                       >
-                        {ruta.conAta === 0 ? '—' : formatearDias(ruta.promedio)}
-                      </td>
-                      <td className="px-3 py-2.5 text-right text-xs text-gray-600 tabular-nums whitespace-nowrap">
-                        {ruta.maxima === 0 ? '—' : `${ruta.maxima} d`}
-                      </td>
-                      <td className="px-3 py-2.5 text-[10px] whitespace-nowrap">
-                        <span className="inline-flex items-center gap-0.5 text-amber-600 mr-2">
-                          <i className="ri-arrow-up-line"></i>
-                          {ruta.atrasadas}
-                        </span>
-                        <span className="inline-flex items-center gap-0.5 text-emerald-600">
-                          <i className="ri-arrow-down-line"></i>
-                          {ruta.adelantadas}
-                        </span>
-                      </td>
-                      <td className="px-3 py-2.5 text-right text-xs font-semibold text-gray-700 tabular-nums whitespace-nowrap">
-                        {ruta.conCambios}
-                      </td>
-                    </tr>
+                        <td className="px-3 py-2.5">
+                          <span className="flex items-center gap-1.5">
+                            <i
+                              className={`ri-arrow-right-s-line text-gray-400 transition-transform ${
+                                abierto ? 'rotate-90' : ''
+                              }`}
+                            ></i>
+                            <span className="text-xs font-semibold text-gray-900 whitespace-nowrap">
+                              {proveedor.proveedor}
+                            </span>
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5 text-right text-xs text-gray-600 tabular-nums whitespace-nowrap">
+                          {proveedor.pos}
+                        </td>
+                        <td className="px-3 py-2.5 text-right text-xs text-gray-600 tabular-nums whitespace-nowrap">
+                          {proveedor.conAta}
+                          {proveedor.pendientes > 0 && (
+                            <span className="block text-[10px] text-gray-400">
+                              {proveedor.pendientes} en tránsito
+                            </span>
+                          )}
+                        </td>
+                        <td
+                          className={`px-3 py-2.5 text-right text-xs font-semibold tabular-nums whitespace-nowrap ${
+                            proveedor.conAta === 0
+                              ? 'text-gray-300'
+                              : proveedor.promedio > 0
+                                ? 'text-amber-600'
+                                : proveedor.promedio < 0
+                                  ? 'text-emerald-600'
+                                  : 'text-gray-500'
+                          }`}
+                        >
+                          {proveedor.conAta === 0 ? '—' : formatearDias(proveedor.promedio)}
+                        </td>
+                        <td className="px-3 py-2.5 text-right text-xs text-gray-600 tabular-nums whitespace-nowrap">
+                          {proveedor.maxima === 0 ? '—' : `${proveedor.maxima} d`}
+                        </td>
+                        <td className="px-3 py-2.5 text-[10px] whitespace-nowrap">
+                          <span className="inline-flex items-center gap-0.5 text-amber-600 mr-2">
+                            <i className="ri-arrow-up-line"></i>
+                            {proveedor.atrasadas}
+                          </span>
+                          <span className="inline-flex items-center gap-0.5 text-emerald-600">
+                            <i className="ri-arrow-down-line"></i>
+                            {proveedor.adelantadas}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5 text-right text-xs font-semibold text-gray-700 tabular-nums whitespace-nowrap">
+                          {proveedor.conCambios}
+                          {proveedor.cambiosTotales > 0 && (
+                            <span className="block text-[10px] font-normal text-gray-400">
+                              {proveedor.cambiosTotales} cambios
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5 text-center">
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-gray-100 text-[10px] font-semibold text-gray-600 tabular-nums">
+                            {proveedor.rutas.length}
+                          </span>
+                        </td>
+                      </tr>
+                      {abierto && (
+                        <tr key={`${proveedor.proveedor}-rutas`} className="bg-gray-50/60">
+                          <td colSpan={8} className="px-3 py-3">
+                            {proveedor.rutas.length === 0 ? (
+                              <p className="text-[11px] text-gray-400">
+                                Este proveedor no tiene ruta logística cargada.
+                              </p>
+                            ) : (
+                              <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
+                                <table className="w-full text-sm">
+                                  <thead>
+                                    <tr className="bg-gray-50 border-b border-gray-200">
+                                      <th className="text-left px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                                        Ruta logística
+                                      </th>
+                                      <th className="text-right px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                                        POs
+                                      </th>
+                                      <th className="text-right px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                                        Con ATA
+                                      </th>
+                                      <th className="text-right px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                                        Promedio
+                                      </th>
+                                      <th className="text-right px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                                        Máx.
+                                      </th>
+                                      <th className="text-left px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                                        Tendencia
+                                      </th>
+                                      <th className="text-right px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
+                                        Con cambios
+                                      </th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-gray-100">
+                                    {proveedor.rutas.map((ruta) => (
+                                      <tr key={ruta.ruta} className="hover:bg-gray-50/70">
+                                        <td className="px-3 py-2 text-xs text-gray-700 whitespace-nowrap">
+                                          {ruta.ruta}
+                                        </td>
+                                        <td className="px-3 py-2 text-right text-xs text-gray-600 tabular-nums whitespace-nowrap">
+                                          {ruta.pos}
+                                        </td>
+                                        <td className="px-3 py-2 text-right text-xs text-gray-600 tabular-nums whitespace-nowrap">
+                                          {ruta.conAta}
+                                        </td>
+                                        <td
+                                          className={`px-3 py-2 text-right text-xs font-semibold tabular-nums whitespace-nowrap ${
+                                            ruta.conAta === 0
+                                              ? 'text-gray-300'
+                                              : ruta.promedio > 0
+                                                ? 'text-amber-600'
+                                                : ruta.promedio < 0
+                                                  ? 'text-emerald-600'
+                                                  : 'text-gray-500'
+                                          }`}
+                                        >
+                                          {ruta.conAta === 0 ? '—' : formatearDias(ruta.promedio)}
+                                        </td>
+                                        <td className="px-3 py-2 text-right text-xs text-gray-600 tabular-nums whitespace-nowrap">
+                                          {ruta.maxima === 0 ? '—' : `${ruta.maxima} d`}
+                                        </td>
+                                        <td className="px-3 py-2 text-[10px] whitespace-nowrap">
+                                          <span className="inline-flex items-center gap-0.5 text-amber-600 mr-2">
+                                            <i className="ri-arrow-up-line"></i>
+                                            {ruta.atrasadas}
+                                          </span>
+                                          <span className="inline-flex items-center gap-0.5 text-emerald-600">
+                                            <i className="ri-arrow-down-line"></i>
+                                            {ruta.adelantadas}
+                                          </span>
+                                        </td>
+                                        <td className="px-3 py-2 text-right text-xs font-semibold text-gray-700 tabular-nums whitespace-nowrap">
+                                          {ruta.conCambios}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
                   );
                 })}
               </tbody>
