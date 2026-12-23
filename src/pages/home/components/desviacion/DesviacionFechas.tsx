@@ -20,6 +20,7 @@ import SeccionProyeccionDesviacion from './SeccionProyeccionDesviacion';
 import SeccionDesviacionReal from './SeccionDesviacionReal';
 import ModalCargarFotoExcel from './ModalCargarFotoExcel';
 import ModalHistorialDesviacion from './ModalHistorialDesviacion';
+import RangoFechas from './RangoFechas';
 
 interface DesviacionFechasProps {
   usuario: string;
@@ -30,7 +31,19 @@ interface FiltroFila {
   etapa: string;
   proveedorServicio: string;
   rutaLogistica: string;
+  cargaListaTeorica: string | null;
+  emisionPo: string | null;
   cambiado: boolean;
+}
+
+/** true si la fecha cae dentro del rango (los extremos vacíos no filtran). */
+function dentroDeRango(fecha: string | null, desde: string, hasta: string): boolean {
+  if (!desde && !hasta) return true;
+  if (!fecha) return false;
+  const valor = String(fecha).slice(0, 10);
+  if (desde && valor < desde) return false;
+  if (hasta && valor > hasta) return false;
+  return true;
 }
 
 export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
@@ -41,6 +54,10 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
   const [busqueda, setBusqueda] = useState('');
   const [rutaFiltro, setRutaFiltro] = useState('');
   const [soloCambios, setSoloCambios] = useState(false);
+  const [clDesde, setClDesde] = useState('');
+  const [clHasta, setClHasta] = useState('');
+  const [emisionDesde, setEmisionDesde] = useState('');
+  const [emisionHasta, setEmisionHasta] = useState('');
   const [modalCarga, setModalCarga] = useState(false);
   const [historial, setHistorial] = useState<DesviacionPo | null>(null);
   const [seccion, setSeccion] = useState<'proyeccion' | 'real'>('proyeccion');
@@ -69,18 +86,28 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
   const proyeccion = useMemo(() => calcularProyeccion(filas), [filas]);
   const real = useMemo(() => calcularDesviacionReal(filas), [filas]);
   const rutas = useMemo(() => listarRutas(proyeccion, real), [proyeccion, real]);
+  const hayClTeorica = useMemo(
+    () => proyeccion.some((fila) => Boolean(fila.cargaListaTeorica)),
+    [proyeccion]
+  );
+  const hayEmisionPo = useMemo(
+    () => proyeccion.some((fila) => Boolean(fila.emisionPo)),
+    [proyeccion]
+  );
 
   const coincide = useCallback(
     (fila: FiltroFila, ignorarRuta = false) => {
       if (!ignorarRuta && rutaFiltro && fila.rutaLogistica.trim() !== rutaFiltro) return false;
       if (soloCambios && !fila.cambiado) return false;
+      if (!dentroDeRango(fila.cargaListaTeorica, clDesde, clHasta)) return false;
+      if (!dentroDeRango(fila.emisionPo, emisionDesde, emisionHasta)) return false;
       const texto = busqueda.trim().toLowerCase();
       if (!texto) return true;
       return [fila.po, fila.etapa, fila.proveedorServicio, fila.rutaLogistica].some((valor) =>
         String(valor || '').toLowerCase().includes(texto)
       );
     },
-    [busqueda, rutaFiltro, soloCambios]
+    [busqueda, rutaFiltro, soloCambios, clDesde, clHasta, emisionDesde, emisionHasta]
   );
 
   const proyeccionFiltrada = useMemo(
@@ -115,6 +142,8 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
         Etapa: fila.etapa,
         'Ruta Logística': fila.rutaLogistica,
         'País Destino': fila.paisDestino,
+        'Puerto Embarque': fila.puertoEmbarque,
+        'Emisión PO': formatearFecha(fila.emisionPo),
         Fotos: fila.fotos,
       };
       fila.tramos.forEach((tramo) => {
@@ -122,6 +151,9 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
         base[`${tramo.desdeTexto} → ${tramo.hastaTexto} (cambios)`] =
           tramo.cambios + tramo.cambiosFechas;
       });
+      base['Tránsito esperado (días)'] = fila.diasTransito ?? '';
+      base['Exceso sobre tránsito (días)'] = fila.excesoTransito ?? '';
+      base['Sobre tránsito'] = fila.excedidoTransito ? 'Sí' : 'No';
       base['Desviación total (días)'] = fila.diasTotal ?? '';
       base['Tramos medidos'] = `${fila.tramosMedidos} de 3`;
       base['Cambios totales'] = fila.cambiosTotales;
@@ -139,6 +171,7 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
       Etapa: fila.etapa,
       'Ruta Logística': fila.rutaLogistica,
       'País Destino': fila.paisDestino,
+      'Emisión PO': formatearFecha(fila.emisionPo),
       'CL Teórica': formatearFecha(fila.cargaListaTeorica),
       ATA: fila.ata ? formatearFecha(fila.ata) : 'Pendiente',
       'Diferencia (días)': fila.dias ?? '',
@@ -152,7 +185,15 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
   };
 
   const ultimaFoto = fotos.length > 0 ? fotos[fotos.length - 1] : null;
-  const filtrosActivos = Boolean(busqueda.trim() || rutaFiltro || soloCambios);
+  const filtrosActivos = Boolean(
+    busqueda.trim() ||
+      rutaFiltro ||
+      soloCambios ||
+      clDesde ||
+      clHasta ||
+      emisionDesde ||
+      emisionHasta
+  );
 
   return (
     <div className="p-6 lg:p-8 space-y-6">
@@ -253,7 +294,8 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-gray-900">Filtros del reporte</p>
                   <p className="text-[11px] text-gray-500">
-                    {proyeccionFiltrada.length} POs en proyección · {realFiltrada.length} en desviación real
+                    Aplican a las dos subpestañas · {proyeccionFiltrada.length} POs en proyección ·{' '}
+                    {realFiltrada.length} en desviación real
                   </p>
                 </div>
               </div>
@@ -303,6 +345,10 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
                       setBusqueda('');
                       setRutaFiltro('');
                       setSoloCambios(false);
+                      setClDesde('');
+                      setClHasta('');
+                      setEmisionDesde('');
+                      setEmisionHasta('');
                     }}
                     className="px-2 py-2 rounded-lg text-xs font-medium text-gray-500 border border-gray-300 hover:bg-gray-50 whitespace-nowrap transition-colors cursor-pointer"
                   >
@@ -310,6 +356,45 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
                   </button>
                 )}
               </div>
+            </div>
+
+            <div className="mt-3 pt-3 border-t border-gray-100 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2">
+              <RangoFechas
+                etiqueta="Carga lista teórica"
+                ayuda="Filtra por la Fecha Carga Lista Teórica de la PO"
+                icono="ri-calendar-check-line"
+                desde={clDesde}
+                hasta={clHasta}
+                aviso={
+                  hayClTeorica
+                    ? undefined
+                    : 'Las fotos guardadas todavía no traen esta fecha.'
+                }
+                onCambiar={(desde, hasta) => {
+                  setClDesde(desde);
+                  setClHasta(hasta);
+                }}
+              />
+              <RangoFechas
+                etiqueta="Emisión PO"
+                ayuda="Filtra por la Fecha Emisión PO (creación de la orden)"
+                icono="ri-file-add-line"
+                desde={emisionDesde}
+                hasta={emisionHasta}
+                aviso={
+                  hayEmisionPo
+                    ? undefined
+                    : 'Se completa al guardar la próxima foto del Excel de POs Activas.'
+                }
+                onCambiar={(desde, hasta) => {
+                  setEmisionDesde(desde);
+                  setEmisionHasta(hasta);
+                }}
+              />
+              <p className="text-[10px] text-gray-400 leading-relaxed self-center sm:col-span-2 xl:col-span-1">
+                Las dos fechas se pueden combinar con la ruta, la búsqueda y el filtro de cambios. Si
+                una PO no tiene la fecha cargada, queda fuera al usar ese rango.
+              </p>
             </div>
           </div>
 

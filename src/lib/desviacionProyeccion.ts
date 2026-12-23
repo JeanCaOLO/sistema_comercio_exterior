@@ -6,6 +6,8 @@ import {
   type FilaFotoSupabase,
   type NivelDesviacion,
 } from './desviacionFechas';
+import type { RegionOrigen } from './proyeccionCarga';
+import { transitoEsperado } from './transitoPuertos';
 
 // ============================================================
 // DESVIACIÓN DE FECHAS · LÓGICA NUEVA (dos secciones)
@@ -82,19 +84,29 @@ export interface PoAgrupada {
   etapa: string;
   proveedorServicio: string;
   rutaLogistica: string;
+  puertoEmbarque: string;
   paisDestino: string;
+  emisionPo: string | null;
   fotos: FilaFotoSupabase[];
 }
 
 function ultimoTexto(
   fotos: FilaFotoSupabase[],
-  campo: 'etapa' | 'proveedor_servicio' | 'ruta_logistica' | 'pais_destino'
+  campo: 'etapa' | 'proveedor_servicio' | 'ruta_logistica' | 'pais_destino' | 'puerto_embarque'
 ): string {
   for (let i = fotos.length - 1; i >= 0; i -= 1) {
     const valor = fotos[i][campo];
     if (valor && String(valor).trim()) return String(valor).trim();
   }
   return '';
+}
+
+function ultimaFecha(fotos: FilaFotoSupabase[], campo: 'fecha_emision_po'): string | null {
+  for (let i = fotos.length - 1; i >= 0; i -= 1) {
+    const valor = fotos[i][campo];
+    if (valor && String(valor).trim()) return String(valor).trim().slice(0, 10);
+  }
+  return null;
 }
 
 /** Agrupa las filas por PO y ordena las fotos de la más antigua a la más nueva. */
@@ -116,7 +128,9 @@ export function agruparPorPo(filas: FilaFotoSupabase[]): PoAgrupada[] {
       etapa: ultimoTexto(orden, 'etapa'),
       proveedorServicio: ultimoTexto(orden, 'proveedor_servicio'),
       rutaLogistica: ultimoTexto(orden, 'ruta_logistica'),
+      puertoEmbarque: ultimoTexto(orden, 'puerto_embarque'),
       paisDestino: ultimoTexto(orden, 'pais_destino'),
+      emisionPo: ultimaFecha(orden, 'fecha_emision_po'),
       fotos: orden,
     });
   });
@@ -204,6 +218,14 @@ export interface TramoProyeccion {
   /** Si el tramo se movió al menos una vez. */
   cambiado: boolean;
   completa: boolean;
+  /** Días de tránsito esperados según el puerto de embarque (solo ATD → ETA Variable). */
+  diasTransito: number | null;
+  /** Región de origen usada para el tránsito. */
+  regionTransito: RegionOrigen | null;
+  /** Días por encima del tránsito esperado (días del tramo − tránsito). */
+  exceso: number | null;
+  /** El tramo se pasó del tránsito esperado: cuenta como desviación. */
+  excedido: boolean;
 }
 
 export interface FilaProyeccion {
@@ -211,9 +233,21 @@ export interface FilaProyeccion {
   etapa: string;
   proveedorServicio: string;
   rutaLogistica: string;
+  puertoEmbarque: string;
   paisDestino: string;
+  /** Fecha Emisión PO: se usa para filtrar por creación de la PO. */
+  emisionPo: string | null;
+  /** Carga Lista Teórica de la PO: se usa para filtrar por esa fecha. */
+  cargaListaTeorica: string | null;
   fotos: number;
   tramos: TramoProyeccion[];
+  /** Tránsito esperado de la PO según el puerto de embarque. */
+  diasTransito: number | null;
+  regionTransito: RegionOrigen | null;
+  /** Exceso de días de ATD → ETA Variable sobre el tránsito esperado. */
+  excesoTransito: number | null;
+  /** El tramo ATD → ETA Variable se pasó del tránsito esperado. */
+  excedidoTransito: boolean;
   /** Suma de los días de los tres tramos medidos. */
   diasTotal: number | null;
   /** Los tres tramos tienen las dos fechas cargadas. */
@@ -234,8 +268,16 @@ export function calcularProyeccion(filas: FilaFotoSupabase[]): FilaProyeccion[] 
   const grupos = agruparPorPo(filas);
 
   const resultado = grupos.map((grupo) => {
+    // El tránsito esperado sale del puerto de embarque (misma regla que
+    // Proyección de Carga: Asia 65 · Miami 15 · Colombia 15 · Brasil 25 · Europa 30).
+    const transito = transitoEsperado(grupo.puertoEmbarque, grupo.rutaLogistica);
+
     const tramos: TramoProyeccion[] = TRAMOS_PROYECCION.map((config) => {
       const stats = statsParFechas(grupo.fotos, config.desde, config.hasta);
+      const aplicaTransito = config.id === 'atd-eta-variable';
+      const diasTransito = aplicaTransito && transito ? transito.dias : null;
+      const exceso =
+        diasTransito !== null && stats.dias !== null ? stats.dias - diasTransito : null;
       return {
         id: config.id,
         etiqueta: config.etiqueta,
@@ -251,6 +293,10 @@ export function calcularProyeccion(filas: FilaFotoSupabase[]): FilaProyeccion[] 
         cambiosFechas: stats.cambiosFechas,
         cambiado: stats.cambios > 0 || stats.cambiosFechas > 0,
         completa: stats.dias !== null,
+        diasTransito,
+        regionTransito: aplicaTransito && transito ? transito.region : null,
+        exceso,
+        excedido: exceso !== null && exceso > 0,
       };
     });
 
@@ -264,14 +310,23 @@ export function calcularProyeccion(filas: FilaFotoSupabase[]): FilaProyeccion[] 
       0
     );
 
+    const tramoTransito = tramos.find((tramo) => tramo.id === 'atd-eta-variable');
+
     return {
       po: grupo.po,
       etapa: grupo.etapa,
       proveedorServicio: grupo.proveedorServicio,
       rutaLogistica: grupo.rutaLogistica,
+      puertoEmbarque: grupo.puertoEmbarque,
       paisDestino: grupo.paisDestino,
+      emisionPo: grupo.emisionPo,
+      cargaListaTeorica: tramos[0]?.desde ?? null,
       fotos: grupo.fotos.length,
       tramos,
+      diasTransito: tramoTransito?.diasTransito ?? null,
+      regionTransito: tramoTransito?.regionTransito ?? null,
+      excesoTransito: tramoTransito?.exceso ?? null,
+      excedidoTransito: tramoTransito?.excedido ?? false,
       diasTotal,
       completa,
       tramosMedidos: medidos.length,
@@ -306,6 +361,12 @@ export interface ResumenTramoProyeccion {
   maxima: number;
   atrasan: number;
   adelantan: number;
+  /** POs con tránsito esperado y días medidos (solo ATD → ETA Variable). */
+  conTransito: number;
+  /** POs que se pasaron del tránsito esperado. */
+  sobreTransito: number;
+  /** Días de exceso promedio sobre el tránsito esperado. */
+  excesoPromedio: number;
 }
 
 export interface ResumenProyeccion {
@@ -319,6 +380,14 @@ export interface ResumenProyeccion {
   atrasadas: number;
   adelantadas: number;
   enFecha: number;
+  /** POs con tránsito esperado y ATD → ETA Variable medido. */
+  conTransito: number;
+  /** POs que superaron los días de tránsito de su puerto de embarque. */
+  sobreTransito: number;
+  /** Exceso promedio de esas POs sobre el tránsito esperado. */
+  excesoPromedio: number;
+  /** Mayor exceso sobre el tránsito esperado. */
+  excesoMaximo: number;
   porTramo: ResumenTramoProyeccion[];
 }
 
@@ -332,12 +401,20 @@ export function resumenProyeccion(rows: FilaProyeccion[]): ResumenProyeccion {
     let maxima = 0;
     let atrasan = 0;
     let adelantan = 0;
+    let conTransito = 0;
+    let sobreTransito = 0;
+    let sumaExceso = 0;
 
     rows.forEach((fila) => {
       const tramo = fila.tramos.find((t) => t.id === config.id);
       if (!tramo) return;
       cambios += tramo.cambios + tramo.cambiosFechas;
       if (tramo.cambiado) posCambiadas += 1;
+      if (tramo.exceso !== null) {
+        conTransito += 1;
+        sumaExceso += tramo.exceso;
+        if (tramo.exceso > 0) sobreTransito += 1;
+      }
       if (tramo.dias === null) return;
       conDatos += 1;
       suma += tramo.dias;
@@ -359,6 +436,9 @@ export function resumenProyeccion(rows: FilaProyeccion[]): ResumenProyeccion {
       maxima,
       atrasan,
       adelantan,
+      conTransito,
+      sobreTransito,
+      excesoPromedio: conTransito > 0 ? Math.round((sumaExceso / conTransito) * 10) / 10 : 0,
     };
   });
 
@@ -371,8 +451,18 @@ export function resumenProyeccion(rows: FilaProyeccion[]): ResumenProyeccion {
   let conCambios = 0;
   let cambiosTotales = 0;
   let completas = 0;
+  let conTransito = 0;
+  let sobreTransito = 0;
+  let sumaExceso = 0;
+  let excesoMaximo = 0;
 
   rows.forEach((fila) => {
+    if (fila.excesoTransito !== null) {
+      conTransito += 1;
+      sumaExceso += fila.excesoTransito;
+      if (fila.excesoTransito > 0) sobreTransito += 1;
+      if (fila.excesoTransito > excesoMaximo) excesoMaximo = fila.excesoTransito;
+    }
     cambiosTotales += fila.cambiosTotales;
     if (fila.cambiado) conCambios += 1;
     if (fila.completa) completas += 1;
@@ -396,6 +486,10 @@ export function resumenProyeccion(rows: FilaProyeccion[]): ResumenProyeccion {
     atrasadas,
     adelantadas,
     enFecha,
+    conTransito,
+    sobreTransito,
+    excesoPromedio: conTransito > 0 ? Math.round((sumaExceso / conTransito) * 10) / 10 : 0,
+    excesoMaximo,
     porTramo,
   };
 }
@@ -407,7 +501,10 @@ export interface FilaDesviacionReal {
   etapa: string;
   proveedorServicio: string;
   rutaLogistica: string;
+  puertoEmbarque: string;
   paisDestino: string;
+  /** Fecha Emisión PO: se usa para filtrar por creación de la PO. */
+  emisionPo: string | null;
   fotos: number;
   cargaListaTeorica: string | null;
   ata: string | null;
@@ -438,7 +535,9 @@ export function calcularDesviacionReal(filas: FilaFotoSupabase[]): FilaDesviacio
       etapa: grupo.etapa,
       proveedorServicio: grupo.proveedorServicio,
       rutaLogistica: grupo.rutaLogistica,
+      puertoEmbarque: grupo.puertoEmbarque,
       paisDestino: grupo.paisDestino,
+      emisionPo: grupo.emisionPo,
       fotos: grupo.fotos.length,
       cargaListaTeorica: stats.desde,
       ata: stats.hasta,

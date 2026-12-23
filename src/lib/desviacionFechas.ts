@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import { supabase } from './supabase';
 import { inferirPaisDestino, inferirPaisPorPuerto } from './agenteCarga';
+import { clasificarOrigen } from './proyeccionCarga';
 
 // ============================================================
 // REPORTE DE DESVIACIÓN DE FECHAS
@@ -224,6 +225,16 @@ const COLUMNAS: Record<string, string[]> = {
   proveedorServicio: ['proveedor de servicio', 'proveedor servicio', 'proveedor'],
   rutaLogistica: ['ruta logistica'],
   puertoArribo: ['puerto de arribo', 'puerto arribo', 'puerto de destino', 'puerto destino', 'pod', 'port of discharge'],
+  puertoEmbarque: [
+    'puerto de embarque pol', 'puerto de embarque', 'puerto embarque', 'puerto de embarque origen',
+    'puerto de origen', 'puerto origen', 'puerto de salida', 'puerto salida', 'pol',
+    'port of loading', 'loading port', 'port of origin',
+  ],
+  fechaEmisionPo: [
+    'fecha emision po', 'fecha de emision po', 'emision po', 'fecha emision', 'fecha de emision',
+    'fecha creacion po', 'fecha de creacion po', 'fecha de creacion de la po', 'fecha creacion',
+    'fecha de creacion', 'issue date', 'po issue date',
+  ],
   fechaAsignacion: ['fecha asignacion agente de carga', 'fecha de asignacion agente de carga', 'fecha asignacion', 'fecha de asignacion'],
   cargaListaTeorica: ['fecha carga lista teorica', 'fecha de carga lista teorica', 'carga lista teorica', 'cl teorica', 'fecha carga lista', 'fecha cl', 'carga lista', 'cargo ready date', 'crd'],
   cargaListaValidada: ['fecha carga lista validada', 'fecha de carga lista validada', 'carga lista validada', 'cl validada', 'fecha carga lista variable', 'fecha de carga lista variable', 'carga lista variable', 'cl variable'],
@@ -277,13 +288,51 @@ function buscarEncabezado(filas: unknown[][]): { indice: number; encabezados: st
   return mejor;
 }
 
+/** Cuántas celdas de una columna se reconocen como puerto de origen. */
+function puntajePuertosDesv(filas: unknown[][], indice: number, limite = 150): number {
+  if (indice < 0) return 0;
+  let total = 0;
+  const fin = Math.min(filas.length, limite);
+  for (let i = 0; i < fin; i += 1) {
+    const texto = aTexto(filas[i]?.[indice]);
+    if (!texto || texto.length < 3) continue;
+    if (clasificarOrigen(texto) !== 'Otros') {
+      total += 1;
+      if (total >= 25) break;
+    }
+  }
+  return total;
+}
+
+/** Elige la columna cuyo contenido tiene más puertos reconocibles. */
+function columnaPuertoPorContenido(
+  filas: unknown[][],
+  encabezados: string[],
+  excluidos: Set<number>
+): number {
+  let mejor = -1;
+  let mejorPuntaje = 0;
+  const limite = Math.max(encabezados.length, 30);
+  for (let i = 0; i < limite; i += 1) {
+    if (excluidos.has(i)) continue;
+    const puntaje = puntajePuertosDesv(filas, i);
+    if (puntaje > mejorPuntaje) {
+      mejorPuntaje = puntaje;
+      mejor = i;
+    }
+  }
+  return mejorPuntaje >= 3 ? mejor : -1;
+}
+
 export interface FilaFoto {
   po: string;
   etapa: string;
   proveedorServicio: string;
   rutaLogistica: string;
   puertoArribo: string;
+  puertoEmbarque: string;
   paisDestino: string;
+  fechaEmisionPo: string | null;
   fechaAsignacion: string | null;
   etdInicial: string | null;
   etdVariable: string | null;
@@ -346,6 +395,25 @@ export async function parsearExcelFechas(archivo: File): Promise<ResultadoFotoEx
     COLUMNAS.etaInicial,
     indices.etaVariable >= 0 ? [indices.etaVariable] : []
   );
+  // El puerto de embarque nunca puede ser la misma columna que el de arribo.
+  indices.puertoEmbarque = indiceColumna(
+    encabezados,
+    COLUMNAS.puertoEmbarque,
+    indices.puertoArribo >= 0 ? [indices.puertoArribo] : []
+  );
+
+  // Si la columna elegida por el encabezado no trae puertos reconocibles, se
+  // busca la columna correcta por su contenido (misma idea que Proyección de Carga).
+  let puertoEmbarquePorContenido = false;
+  if (puntajePuertosDesv(filas, indices.puertoEmbarque) === 0) {
+    const excluidos = new Set<number>();
+    Object.values(indices).forEach((indice) => {
+      if (indice >= 0 && indice !== indices.puertoEmbarque) excluidos.add(indice);
+    });
+    const porContenido = columnaPuertoPorContenido(filas, encabezados, excluidos);
+    indices.puertoEmbarque = porContenido;
+    puertoEmbarquePorContenido = porContenido >= 0;
+  }
 
   const advertencias: string[] = [];
   if (indices.etdVariable < 0 && indices.etdInicial < 0) {
@@ -353,6 +421,18 @@ export async function parsearExcelFechas(archivo: File): Promise<ResultadoFotoEx
   }
   if (indices.fechaAsignacion < 0) {
     advertencias.push('No se detectó la Fecha Asignación Agente de Carga.');
+  }
+  if (indices.puertoEmbarque < 0) {
+    advertencias.push(
+      'No se detectó el Puerto de Embarque: la desviación de ATD vs ETA Variable se medirá solo contra los días del tramo.'
+    );
+  } else if (puertoEmbarquePorContenido) {
+    advertencias.push(
+      'El Puerto de Embarque se tomó por el contenido de la columna (la que trae los puertos), no por el encabezado.'
+    );
+  }
+  if (indices.fechaEmisionPo < 0) {
+    advertencias.push('No se detectó la columna Fecha Emisión PO: el filtro por emisión de la PO quedará sin datos.');
   }
 
   const valor = (fila: unknown[], campo: string): unknown => {
@@ -403,7 +483,9 @@ export async function parsearExcelFechas(archivo: File): Promise<ResultadoFotoEx
       proveedorServicio: aTexto(valor(fila, 'proveedorServicio')),
       rutaLogistica: ruta,
       puertoArribo: puerto,
+      puertoEmbarque: aTexto(valor(fila, 'puertoEmbarque')),
       paisDestino: paisPorPuerto !== 'OTROS' ? paisPorPuerto : inferirPaisDestino(ruta, puerto),
+      fechaEmisionPo: aFechaIso(valor(fila, 'fechaEmisionPo')),
       fechaAsignacion: aFechaIso(valor(fila, 'fechaAsignacion')),
       etdInicial,
       etdVariable,
@@ -450,7 +532,9 @@ export interface FilaFotoSupabase {
   proveedor_servicio: string;
   ruta_logistica: string;
   puerto_arribo: string;
+  puerto_embarque: string;
   pais_destino: string;
+  fecha_emision_po: string | null;
   fecha_asignacion: string | null;
   etd_inicial: string | null;
   etd_variable: string | null;
@@ -470,7 +554,9 @@ function mapearFila(fila: Record<string, unknown>): FilaFotoSupabase {  return {
     proveedor_servicio: String(fila.proveedor_servicio ?? ''),
     ruta_logistica: String(fila.ruta_logistica ?? ''),
     puerto_arribo: String(fila.puerto_arribo ?? ''),
+    puerto_embarque: String(fila.puerto_embarque ?? ''),
     pais_destino: String(fila.pais_destino ?? ''),
+    fecha_emision_po: (fila.fecha_emision_po as string | null) ?? null,
     fecha_asignacion: (fila.fecha_asignacion as string | null) ?? null,
     etd_inicial: (fila.etd_inicial as string | null) ?? null,
     etd_variable: (fila.etd_variable as string | null) ?? null,
@@ -563,7 +649,9 @@ export async function guardarFotoFechas(
     proveedor_servicio: p.proveedorServicio || null,
     ruta_logistica: p.rutaLogistica || null,
     puerto_arribo: p.puertoArribo || null,
+    puerto_embarque: p.puertoEmbarque || null,
     pais_destino: p.paisDestino || null,
+    fecha_emision_po: p.fechaEmisionPo,
     fecha_asignacion: p.fechaAsignacion,
     etd_inicial: p.etdInicial,
     etd_variable: p.etdVariable,
@@ -642,7 +730,7 @@ export async function cargarHistoricoFechas(): Promise<{
     const { data, error } = await supabase
       .from('desviacion_fechas_pos')
       .select(
-        'foto_id, fecha_corte, po, etapa, proveedor_servicio, ruta_logistica, puerto_arribo, pais_destino, fecha_asignacion, etd_inicial, etd_variable, atd, eta_estimado, eta_variable, ata, carga_lista_teorica, carga_lista_validada'
+        'foto_id, fecha_corte, po, etapa, proveedor_servicio, ruta_logistica, puerto_arribo, puerto_embarque, pais_destino, fecha_emision_po, fecha_asignacion, etd_inicial, etd_variable, atd, eta_estimado, eta_variable, ata, carga_lista_teorica, carga_lista_validada'
       )
       .order('fecha_corte', { ascending: true })
       .order('po', { ascending: true })

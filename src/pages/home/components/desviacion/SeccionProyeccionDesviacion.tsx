@@ -35,22 +35,51 @@ function CeldaTramo({ tramo }: { tramo: TramoProyeccion }) {
   const cambios = tramo.cambios + tramo.cambiosFechas;
 
   return (
-    <div className="flex items-center gap-1 whitespace-nowrap">
-      <span
-        title={`${tramo.desdeTexto}: ${formatearFecha(tramo.desde)} → ${tramo.hastaTexto}: ${formatearFecha(tramo.hasta)}`}
-        className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-semibold tabular-nums ${clasesDias(tramo.dias)}`}
-      >
-        {marca}
-        {Math.abs(tramo.dias)} d
-      </span>
-      {tramo.cambiado && (
+    <div className="flex flex-col gap-0.5 whitespace-nowrap">
+      <div className="flex items-center gap-1">
         <span
-          title={`${cambios} ${cambios === 1 ? 'cambio registrado' : 'cambios registrados'} en ${tramo.corto}`}
-          className="inline-flex items-center gap-0.5 text-[9px] font-semibold text-amber-600"
+          title={`${tramo.desdeTexto}: ${formatearFecha(tramo.desde)} → ${tramo.hastaTexto}: ${formatearFecha(tramo.hasta)}`}
+          className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-semibold tabular-nums ${clasesDias(tramo.dias)}`}
         >
-          <i className="ri-refresh-line"></i>
-          {cambios}
+          {marca}
+          {Math.abs(tramo.dias)} d
         </span>
+        {tramo.cambiado && (
+          <span
+            title={`${cambios} ${cambios === 1 ? 'cambio registrado' : 'cambios registrados'} en ${tramo.corto}`}
+            className="inline-flex items-center gap-0.5 text-[9px] font-semibold text-amber-600"
+          >
+            <i className="ri-refresh-line"></i>
+            {cambios}
+          </span>
+        )}
+      </div>
+      {tramo.diasTransito !== null && (
+        <>
+          <span
+            className={`text-[9px] font-semibold ${
+              tramo.excedido ? 'text-red-600' : 'text-emerald-600'
+            }`}
+            title={
+              tramo.excedido
+                ? `Se pasó ${tramo.exceso} días del tránsito esperado: cuenta como desviación`
+                : `Dentro de los ${tramo.diasTransito} días de tránsito esperados`
+            }
+          >
+            {tramo.excedido ? (
+              <>
+                <i className="ri-alert-line mr-0.5"></i>exceso +{tramo.exceso} d
+              </>
+            ) : (
+              <>
+                <i className="ri-check-line mr-0.5"></i>en tránsito
+              </>
+            )}
+          </span>
+          <span className="text-[9px] text-gray-400">
+            esp. {tramo.diasTransito} d · {tramo.regionTransito}
+          </span>
+        </>
       )}
     </div>
   );
@@ -104,6 +133,20 @@ export default function SeccionProyeccionDesviacion({
       icono: 'ri-arrow-up-line',
       clases: 'bg-red-50 text-red-700',
     },
+    {
+      titulo: 'Sobre el tránsito',
+      valor: String(resumen.sobreTransito),
+      detalle:
+        resumen.conTransito === 0
+          ? 'Sin puerto de embarque en las POs'
+          : `${resumen.conTransito} con puerto · ${
+              resumen.sobreTransito > 0
+                ? `exceso medio ${resumen.excesoPromedio} d`
+                : 'ninguna se pasó'
+            }`,
+      icono: 'ri-ship-2-line',
+      clases: 'bg-orange-50 text-orange-700',
+    },
   ];
 
   return (
@@ -117,8 +160,8 @@ export default function SeccionProyeccionDesviacion({
             <h2 className="text-base font-bold text-gray-900">Proyección de desviación</h2>
             <p className="text-xs text-gray-500 mt-0.5 max-w-3xl leading-relaxed">
               Suma encadenada de tres tramos: Carga Lista Teórica → Carga Lista Validada → ATD →
-              ETA Variable. Los días de cada tramo y la cantidad de veces que se movió quedan
-              registrados; la suma de los tres es la desviación total proyectada.
+              ETA Variable. En ATD → ETA Variable se descuentan los días de tránsito del puerto de
+              embarque: todo lo que los supera cuenta como desviación.
             </p>
           </div>
         </div>
@@ -131,7 +174,7 @@ export default function SeccionProyeccionDesviacion({
         </button>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 px-5 py-4 bg-gray-50/50 border-y border-gray-100">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3 px-5 py-4 bg-gray-50/50 border-y border-gray-100">
         {kpis.map((kpi) => (
           <div key={kpi.titulo} className="bg-white rounded-lg border border-gray-200 p-3">
             <div className="flex items-start justify-between gap-2">
@@ -185,6 +228,12 @@ export default function SeccionProyeccionDesviacion({
                 <th className="text-right px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
                   Cambios
                 </th>
+                <th
+                  className="text-right px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap"
+                  title="POs que se pasaron de los días de tránsito de su puerto de embarque"
+                >
+                  Sobre tránsito
+                </th>
                 <th className="text-left px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
                   Tendencia
                 </th>
@@ -235,6 +284,16 @@ export default function SeccionProyeccionDesviacion({
                   <td className="px-3 py-2.5 text-right text-xs font-semibold text-gray-700 tabular-nums whitespace-nowrap">
                     {tramo.cambios}
                   </td>
+                  <td className="px-3 py-2.5 text-right text-xs tabular-nums whitespace-nowrap">
+                    {tramo.conTransito === 0 ? (
+                      <span className="text-gray-300">—</span>
+                    ) : (
+                      <span className={tramo.sobreTransito > 0 ? 'font-semibold text-red-600' : 'text-emerald-600'}>
+                        {tramo.sobreTransito}
+                        <span className="text-gray-300 font-normal"> / {tramo.conTransito}</span>
+                      </span>
+                    )}
+                  </td>
                   <td className="px-3 py-2.5 text-[10px] whitespace-nowrap">
                     {tramo.conDatos === 0 ? (
                       <span className="text-gray-300">Sin datos</span>
@@ -278,6 +337,16 @@ export default function SeccionProyeccionDesviacion({
                 <td className="px-3 py-2.5 text-right text-xs font-semibold text-gray-800 tabular-nums whitespace-nowrap">
                   {resumen.cambiosTotales}
                 </td>
+                <td className="px-3 py-2.5 text-right text-xs tabular-nums whitespace-nowrap">
+                  {resumen.conTransito === 0 ? (
+                    <span className="text-gray-300">—</span>
+                  ) : (
+                    <span className={resumen.sobreTransito > 0 ? 'font-semibold text-red-600' : 'text-emerald-600'}>
+                      {resumen.sobreTransito}
+                      <span className="text-gray-400/80 font-normal"> / {resumen.conTransito}</span>
+                    </span>
+                  )}
+                </td>
                 <td className="px-3 py-2.5 text-[10px] whitespace-nowrap">
                   <span className="inline-flex items-center gap-0.5 text-amber-600 mr-2">
                     <i className="ri-arrow-up-line"></i>
@@ -308,7 +377,8 @@ export default function SeccionProyeccionDesviacion({
       >
         <p className="text-[10px] text-gray-400 mb-2">
           + se fue más adelante · − se adelantó · el número junto al tramo son los cambios
-          registrados
+          registrados. En ATD → ETA Variable se compara con el tránsito esperado del puerto de
+          embarque.
         </p>
 
         {filas.length === 0 ? (
@@ -342,7 +412,7 @@ export default function SeccionProyeccionDesviacion({
                     Validada → ATD
                   </th>
                   <th className="text-left px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
-                    ATD → ETA Var
+                    ATD → ETA Var (tránsito)
                   </th>
                   <th className="text-right px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap">
                     Desviación total
@@ -444,7 +514,10 @@ export default function SeccionProyeccionDesviacion({
         <p className="text-[10px] text-gray-500 leading-relaxed">
           <strong className="font-semibold text-gray-600">Cómo se lee:</strong> cada tramo muestra los
           días de diferencia entre sus dos fechas y, cuando corresponde, la cantidad de cambios
-          registrados entre fotos. La desviación total suma los tres tramos de la PO.
+          registrados entre fotos. La desviación total suma los tres tramos de la PO. En ATD → ETA
+          Variable el tránsito esperado sale del puerto de embarque —Asia 65 · Miami 15 · Colombia
+          15 · Brasil 25 · Europa 30— y se marca como desviación cuando los días del tramo superan
+          ese número.
         </p>
       </div>
     </section>
