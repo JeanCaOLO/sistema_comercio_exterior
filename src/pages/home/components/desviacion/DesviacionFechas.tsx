@@ -36,6 +36,11 @@ interface FiltroFila {
   cambiado: boolean;
 }
 
+/** Clave normalizada de la PO para cruzar proyección y desviación real. */
+function clavePo(po: string): string {
+  return String(po ?? '').toUpperCase().replace(/\s+/g, ' ').trim();
+}
+
 /** true si la fecha cae dentro del rango (los extremos vacíos no filtran). */
 function dentroDeRango(fecha: string | null, desde: string, hasta: string): boolean {
   if (!desde && !hasta) return true;
@@ -54,6 +59,7 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
   const [busqueda, setBusqueda] = useState('');
   const [rutaFiltro, setRutaFiltro] = useState('');
   const [soloCambios, setSoloCambios] = useState(false);
+  const [soloSobreTransito, setSoloSobreTransito] = useState(false);
   const [clDesde, setClDesde] = useState('');
   const [clHasta, setClHasta] = useState('');
   const [emisionDesde, setEmisionDesde] = useState('');
@@ -95,10 +101,25 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
     [proyeccion]
   );
 
+  /** POs cuyo tramo ATD → ETA Variable se pasó del tránsito de su puerto. */
+  const posSobreTransito = useMemo(() => {
+    const set = new Set<string>();
+    proyeccion.forEach((fila) => {
+      if (fila.excedidoTransito) set.add(clavePo(fila.po));
+    });
+    return set;
+  }, [proyeccion]);
+
+  const totalSobreTransito = useMemo(
+    () => proyeccion.filter((fila) => fila.excedidoTransito).length,
+    [proyeccion]
+  );
+
   const coincide = useCallback(
-    (fila: FiltroFila, ignorarRuta = false) => {
+    (fila: FiltroFila, sobreTransito: boolean, ignorarRuta = false) => {
       if (!ignorarRuta && rutaFiltro && fila.rutaLogistica.trim() !== rutaFiltro) return false;
       if (soloCambios && !fila.cambiado) return false;
+      if (soloSobreTransito && !sobreTransito) return false;
       if (!dentroDeRango(fila.cargaListaTeorica, clDesde, clHasta)) return false;
       if (!dentroDeRango(fila.emisionPo, emisionDesde, emisionHasta)) return false;
       const texto = busqueda.trim().toLowerCase();
@@ -107,20 +128,23 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
         String(valor || '').toLowerCase().includes(texto)
       );
     },
-    [busqueda, rutaFiltro, soloCambios, clDesde, clHasta, emisionDesde, emisionHasta]
+    [busqueda, rutaFiltro, soloCambios, soloSobreTransito, clDesde, clHasta, emisionDesde, emisionHasta]
   );
 
   const proyeccionFiltrada = useMemo(
-    () => proyeccion.filter((fila) => coincide(fila)),
+    () => proyeccion.filter((fila) => coincide(fila, fila.excedidoTransito)),
     [proyeccion, coincide]
   );
 
-  const realFiltrada = useMemo(() => real.filter((fila) => coincide(fila)), [real, coincide]);
+  const realFiltrada = useMemo(
+    () => real.filter((fila) => coincide(fila, posSobreTransito.has(clavePo(fila.po)))),
+    [real, coincide, posSobreTransito]
+  );
 
   /** Rutas con el resto de los filtros aplicados, para poder cambiar de ruta desde la tabla. */
   const realSinRuta = useMemo(
-    () => real.filter((fila) => coincide(fila, true)),
-    [real, coincide]
+    () => real.filter((fila) => coincide(fila, posSobreTransito.has(clavePo(fila.po)), true)),
+    [real, coincide, posSobreTransito]
   );
 
   const resumenProy = useMemo(() => resumenProyeccion(proyeccionFiltrada), [proyeccionFiltrada]);
@@ -189,6 +213,7 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
     busqueda.trim() ||
       rutaFiltro ||
       soloCambios ||
+      soloSobreTransito ||
       clDesde ||
       clHasta ||
       emisionDesde ||
@@ -339,12 +364,36 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
                   <i className={`${soloCambios ? 'ri-filter-fill' : 'ri-filter-line'} mr-1.5`}></i>
                   Solo con cambios
                 </button>
+                <button
+                  onClick={() => setSoloSobreTransito(!soloSobreTransito)}
+                  title="POs cuyo tramo ATD → ETA Variable superó los días de tránsito de su puerto de embarque"
+                  className={`px-3 py-2 rounded-lg text-xs font-medium border whitespace-nowrap transition-colors cursor-pointer ${
+                    soloSobreTransito
+                      ? 'bg-amber-600 text-white border-amber-600'
+                      : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
+                  }`}
+                >
+                  <i
+                    className={`${
+                      soloSobreTransito ? 'ri-alarm-warning-fill' : 'ri-alarm-warning-line'
+                    } mr-1.5`}
+                  ></i>
+                  Sobre tránsito
+                  <span
+                    className={`ml-1.5 tabular-nums font-semibold ${
+                      soloSobreTransito ? 'text-amber-100' : 'text-amber-600'
+                    }`}
+                  >
+                    {totalSobreTransito}
+                  </span>
+                </button>
                 {filtrosActivos && (
                   <button
                     onClick={() => {
                       setBusqueda('');
                       setRutaFiltro('');
                       setSoloCambios(false);
+                      setSoloSobreTransito(false);
                       setClDesde('');
                       setClHasta('');
                       setEmisionDesde('');
@@ -392,8 +441,10 @@ export default function DesviacionFechas({ usuario }: DesviacionFechasProps) {
                 }}
               />
               <p className="text-[10px] text-gray-400 leading-relaxed self-center sm:col-span-2 xl:col-span-1">
-                Las dos fechas se pueden combinar con la ruta, la búsqueda y el filtro de cambios. Si
-                una PO no tiene la fecha cargada, queda fuera al usar ese rango.
+                Las dos fechas se pueden combinar con la ruta, la búsqueda, el filtro de cambios y el
+                de tránsito. Si una PO no tiene la fecha cargada, queda fuera al usar ese rango. El
+                filtro de tránsito solo cuenta POs con puerto de embarque y ATD → ETA Variable
+                medidos.
               </p>
             </div>
           </div>
